@@ -110,8 +110,8 @@ Before granting unit roles, the RBAC application service checks the target accou
 
 The persistence models model business resources as account-scoped:
 
-- `Unit`, `Role`, `RoomType`, `MeterItem`, and `AccountSetting` use authkit `account_id` strings.
-- `UnitAccountRole.AccountID`, `GrantedByAccountID`, and optional `MeterReading.ReaderID` use the same authkit identity. Account settings remain business data.
+- `Unit`, `Role`, `RoomType`, and `MeterItem` use authkit `account_id` strings.
+- `UnitAccountRole.AccountID`, `GrantedByAccountID`, and optional `MeterReading.ReaderID` use the same authkit identity.
 - `Room` is scoped through its owning unit.
 - Future repository queries should enforce account ownership and filter soft-deleted records.
 

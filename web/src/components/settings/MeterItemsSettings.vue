@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import AsyncState from '@/components/common/AsyncState.vue'
-import { yuanToUnitPrice } from '@/utils/settingsValidation'
+import { yuanToUnitPrice } from '@/utils/meterItemValidation'
 import type {
   CalculationType,
   MeterItem,

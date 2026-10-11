@@ -19,7 +19,6 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 	return &Query{
 		db:                        db,
 		Account:                   newAccount(db, opts...),
-		AccountSetting:            newAccountSetting(db, opts...),
 		MeterItem:                 newMeterItem(db, opts...),
 		MeterReading:              newMeterReading(db, opts...),
 		PermissionGroup:           newPermissionGroup(db, opts...),
@@ -40,7 +39,6 @@ type Query struct {
 	db *gorm.DB
 
 	Account                   account
-	AccountSetting            accountSetting
 	MeterItem                 meterItem
 	MeterReading              meterReading
 	PermissionGroup           permissionGroup
@@ -64,7 +62,6 @@ func (q *Query) clone(db *gorm.DB) *Query {
 	return &Query{
 		db:                        db,
 		Account:                   q.Account.clone(db),
-		AccountSetting:            q.AccountSetting.clone(db),
 		MeterItem:                 q.MeterItem.clone(db),
 		MeterReading:              q.MeterReading.clone(db),
 		PermissionGroup:           q.PermissionGroup.clone(db),
@@ -93,7 +90,6 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 	return &Query{
 		db:                        db,
 		Account:                   q.Account.replaceDB(db),
-		AccountSetting:            q.AccountSetting.replaceDB(db),
 		MeterItem:                 q.MeterItem.replaceDB(db),
 		MeterReading:              q.MeterReading.replaceDB(db),
 		PermissionGroup:           q.PermissionGroup.replaceDB(db),
@@ -112,7 +108,6 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 
 type queryCtx struct {
 	Account                   IAccountDo
-	AccountSetting            IAccountSettingDo
 	MeterItem                 IMeterItemDo
 	MeterReading              IMeterReadingDo
 	PermissionGroup           IPermissionGroupDo
@@ -131,7 +126,6 @@ type queryCtx struct {
 func (q *Query) WithContext(ctx context.Context) *queryCtx {
 	return &queryCtx{
 		Account:                   q.Account.WithContext(ctx),
-		AccountSetting:            q.AccountSetting.WithContext(ctx),
 		MeterItem:                 q.MeterItem.WithContext(ctx),
 		MeterReading:              q.MeterReading.WithContext(ctx),
 		PermissionGroup:           q.PermissionGroup.WithContext(ctx),

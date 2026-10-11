@@ -45,12 +45,6 @@ func SetupRouter(
 		),
 
 		ginutils.WithGroupHandlers(
-			ginutils.WithPrefix("/settings"),
-			ginutils.WithMiddleware(middlewares.TokenVerifyMiddleware(authService)),
-			routers.AccountSettingRouter(adminServices.AccountSetting),
-		),
-
-		ginutils.WithGroupHandlers(
 			ginutils.WithPrefix("/home"),
 			ginutils.WithMiddleware(middlewares.TokenVerifyMiddleware(authService)),
 			routers.HomeRouter(adminServices.Home),

@@ -70,7 +70,6 @@ BEGIN
         (SELECT COUNT(*) FROM roles WHERE account_id IN (owner_id, other_owner_id)) +
         (SELECT COUNT(*) FROM room_types WHERE account_id IN (owner_id, other_owner_id)) +
         (SELECT COUNT(*) FROM meter_items WHERE account_id IN (owner_id, other_owner_id)) +
-        (SELECT COUNT(*) FROM account_settings s JOIN tmp_rent_demo_accounts d ON s.account_id = d.account_id) +
         (SELECT COUNT(*) FROM permission_groups WHERE code LIKE 'rent_demo.%')
     INTO conflict_count;
     IF conflict_count > 0 THEN
@@ -215,11 +214,6 @@ BEGIN
     SELECT u.unit_id, a.account_id, r.role_id, owner_id, d.status, seed_now, seed_now
     FROM tmp_rent_demo_grants d JOIN tmp_rent_demo_units u ON u.seed_key = d.unit_key
     JOIN tmp_rent_demo_accounts a ON a.seed_key = d.account_key JOIN tmp_rent_demo_roles r ON r.seed_key = d.role_key;
-
-    INSERT INTO account_settings (`key`, value, account_id, created_at, updated_at)
-    SELECT 'demo.note', '演示数据，金额按分存储', account_id, seed_now, seed_now FROM tmp_rent_demo_accounts;
-    INSERT INTO account_settings (`key`, value, account_id, created_at, updated_at)
-    SELECT 'demo.scenario', username, account_id, seed_now, seed_now FROM tmp_rent_demo_accounts;
 
     -- 上上月/上月/本月的水电读数连续；上月梧桐102故意缺物业读数，其他房间均完整。
     DROP TEMPORARY TABLE IF EXISTS tmp_rent_demo_periods;

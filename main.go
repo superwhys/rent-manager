@@ -21,7 +21,6 @@ import (
 
 	"github.com/superwhys/rent-manager/api"
 	"github.com/superwhys/rent-manager/config"
-	appaccountsetting "github.com/superwhys/rent-manager/internal/app/accountsetting"
 	appadmin "github.com/superwhys/rent-manager/internal/app/admin"
 	appauth "github.com/superwhys/rent-manager/internal/app/auth"
 	apphome "github.com/superwhys/rent-manager/internal/app/home"
@@ -93,7 +92,6 @@ func main() {
 	logging.PanicError(err)
 	rbacService := apprbac.NewService(repos.RBAC, authStore.Accounts(), repos.Unit, adminConfig)
 	adminServices := &appadmin.Services{
-		AccountSetting: appaccountsetting.NewService(repos.AccountSetting),
 		Home: apphome.NewService(
 			repos.Unit,
 			repos.Room,

@@ -5,7 +5,6 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/superwhys/rent-manager/internal/domain/accountsetting"
 	"github.com/superwhys/rent-manager/internal/domain/meteritem"
 	"github.com/superwhys/rent-manager/internal/domain/meterreading"
 	"github.com/superwhys/rent-manager/internal/domain/rbac"
@@ -17,14 +16,13 @@ import (
 
 // Repositories groups repositories bound to the same database connection.
 type Repositories struct {
-	AccountSetting accountsetting.Repository
-	RBAC           rbac.Repository
-	Unit           unit.Repository
-	Room           room.Repository
-	RoomType       roomtype.Repository
-	MeterItem      meteritem.Repository
-	MeterReading   meterreading.Repository
-	RentBill       rentbill.Repository
+	RBAC         rbac.Repository
+	Unit         unit.Repository
+	Room         room.Repository
+	RoomType     roomtype.Repository
+	MeterItem    meteritem.Repository
+	MeterReading meterreading.Repository
+	RentBill     rentbill.Repository
 }
 
 type RepositoryFactory struct {
@@ -37,14 +35,13 @@ func NewRepositoryFactory(db *gorm.DB) *RepositoryFactory {
 
 func (f *RepositoryFactory) Repositories() Repositories {
 	return Repositories{
-		AccountSetting: NewAccountSettingRepository(f.db),
-		RBAC:           NewRBACRepository(f.db),
-		Unit:           NewUnitRepository(f.db),
-		Room:           NewRoomRepository(f.db),
-		RoomType:       NewRoomTypeRepository(f.db),
-		MeterItem:      NewMeterItemRepository(f.db),
-		MeterReading:   NewMeterReadingRepository(f.db),
-		RentBill:       NewRentBillRepository(f.db),
+		RBAC:         NewRBACRepository(f.db),
+		Unit:         NewUnitRepository(f.db),
+		Room:         NewRoomRepository(f.db),
+		RoomType:     NewRoomTypeRepository(f.db),
+		MeterItem:    NewMeterItemRepository(f.db),
+		MeterReading: NewMeterReadingRepository(f.db),
+		RentBill:     NewRentBillRepository(f.db),
 	}
 }
 

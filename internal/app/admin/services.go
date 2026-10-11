@@ -1,7 +1,6 @@
 package admin
 
 import (
-	appaccountsetting "github.com/superwhys/rent-manager/internal/app/accountsetting"
 	apphome "github.com/superwhys/rent-manager/internal/app/home"
 	appmeteritem "github.com/superwhys/rent-manager/internal/app/meteritem"
 	appmeterreading "github.com/superwhys/rent-manager/internal/app/meterreading"
@@ -14,13 +13,12 @@ import (
 
 // Services 聚合后台路由需要的应用服务。
 type Services struct {
-	AccountSetting *appaccountsetting.Service
-	Home           *apphome.Service
-	RBAC           *apprbac.Service
-	Unit           *appunit.Service
-	Room           *approom.Service
-	RoomType       *approomtype.Service
-	MeterItem      *appmeteritem.Service
-	MeterReading   *appmeterreading.Service
-	RentBill       *apprentbill.Service
+	Home         *apphome.Service
+	RBAC         *apprbac.Service
+	Unit         *appunit.Service
+	Room         *approom.Service
+	RoomType     *approomtype.Service
+	MeterItem    *appmeteritem.Service
+	MeterReading *appmeterreading.Service
+	RentBill     *apprentbill.Service
 }

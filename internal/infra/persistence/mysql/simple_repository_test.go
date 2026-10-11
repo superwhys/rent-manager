@@ -3,100 +3,14 @@ package mysql
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
-	domainaccountsetting "github.com/superwhys/rent-manager/internal/domain/accountsetting"
 	domainmeteritem "github.com/superwhys/rent-manager/internal/domain/meteritem"
 	domainroomtype "github.com/superwhys/rent-manager/internal/domain/roomtype"
 	domainunit "github.com/superwhys/rent-manager/internal/domain/unit"
 	"github.com/superwhys/rent-manager/internal/infra/persistence/models"
 )
-
-func TestAccountSettingRepositoryRestoresDeletedSetting(t *testing.T) {
-	ctx := context.Background()
-	db := newTestDB(t)
-	owner, other, _ := seedRBACUnit(t, db)
-	repo := NewAccountSettingRepository(db)
-	setting, err := repo.Upsert(
-		ctx,
-		&domainaccountsetting.AccountSetting{AccountID: owner, Key: "billing-day", Value: "5"},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.GetByKey(
-		ctx,
-		other,
-		setting.Key,
-	); !errors.Is(
-		err,
-		domainaccountsetting.ErrNotFound,
-	) {
-		t.Fatalf("跨账号读取配置错误 = %v", err)
-	}
-	deletedAt := time.Now().Add(-time.Hour)
-	if err := db.Model(&models.AccountSetting{}).
-		Where("id = ?", setting.ID).
-		Updates(map[string]interface{}{"deleted_at": deletedAt, "updated_at": deletedAt}).
-		Error; err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.GetByKey(
-		ctx,
-		owner,
-		setting.Key,
-	); !errors.Is(
-		err,
-		domainaccountsetting.ErrNotFound,
-	) {
-		t.Fatalf("已删除配置读取错误 = %v", err)
-	}
-	restored, err := repo.Upsert(
-		ctx,
-		&domainaccountsetting.AccountSetting{AccountID: owner, Key: setting.Key, Value: "10"},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if restored.ID != setting.ID || restored.Value != "10" || restored.DeletedAt != nil ||
-		!restored.UpdatedAt.After(deletedAt) {
-		t.Fatalf("配置未原地恢复: %+v", restored)
-	}
-	listed, err := repo.List(ctx, domainaccountsetting.ListQuery{AccountID: owner})
-	if err != nil || len(listed) != 1 || listed[0].ID != setting.ID {
-		t.Fatalf("恢复后的配置列表 = %+v, %v", listed, err)
-	}
-}
-
-func TestAccountSettingRepositoryPreservesAccountIdentity(t *testing.T) {
-	ctx := context.Background()
-	db := newTestDB(t)
-	repo := NewAccountSettingRepository(db)
-	owner := testAccountID("owner")
-	setting, err := repo.Upsert(
-		ctx,
-		&domainaccountsetting.AccountSetting{AccountID: owner, Key: "billing-day", Value: "5"},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.GetByKey(
-		ctx,
-		strings.ToUpper(owner),
-		setting.Key,
-	); !errors.Is(
-		err,
-		domainaccountsetting.ErrNotFound,
-	) {
-		t.Fatalf("账号 ID 大小写不同不应读取到配置: %v", err)
-	}
-	stored, err := repo.GetByKey(ctx, owner, setting.Key)
-	if err != nil || stored.AccountID != owner {
-		t.Fatalf("完整账号 ID 未保留: %+v, %v", stored, err)
-	}
-}
 
 func TestRoomTypeRepository(t *testing.T) {
 	ctx := context.Background()
@@ -244,7 +158,7 @@ func TestRepositoryFactoryTransaction(t *testing.T) {
 	repos := factory.Repositories()
 	rollbackErr := errors.New("回滚测试")
 	accountID := testAccountID("owner")
-	var unitID int
+	var unitID, roomTypeID int
 	create := func(tx Repositories) error {
 		unit, err := tx.Unit.Create(ctx, &domainunit.Unit{
 			AccountID: accountID,
@@ -258,15 +172,18 @@ func TestRepositoryFactoryTransaction(t *testing.T) {
 			return err
 		}
 		unitID = unit.ID
-		_, err = tx.AccountSetting.Upsert(
+		roomType, err := tx.RoomType.Create(
 			ctx,
-			&domainaccountsetting.AccountSetting{
+			&domainroomtype.RoomType{
 				AccountID: accountID,
-				Key:       "billing-day",
-				Value:     "10",
+				Name:      "一室一厅",
 			},
 		)
-		return err
+		if err != nil {
+			return err
+		}
+		roomTypeID = roomType.ID
+		return nil
 	}
 	if err := factory.WithTransaction(ctx, func(tx Repositories) error {
 		if err := create(tx); err != nil {
@@ -279,15 +196,15 @@ func TestRepositoryFactoryTransaction(t *testing.T) {
 	if _, err := repos.Unit.Get(ctx, accountID, unitID); !errors.Is(err, domainunit.ErrNotFound) {
 		t.Fatalf("单元未随事务回滚: %v", err)
 	}
-	if _, err := repos.AccountSetting.GetByKey(
+	if _, err := repos.RoomType.Get(
 		ctx,
 		accountID,
-		"billing-day",
+		roomTypeID,
 	); !errors.Is(
 		err,
-		domainaccountsetting.ErrNotFound,
+		domainroomtype.ErrNotFound,
 	) {
-		t.Fatalf("配置未随事务回滚: %v", err)
+		t.Fatalf("房型未随事务回滚: %v", err)
 	}
 	if err := factory.WithTransaction(ctx, create); err != nil {
 		t.Fatal(err)
@@ -295,8 +212,8 @@ func TestRepositoryFactoryTransaction(t *testing.T) {
 	if _, err := repos.Unit.Get(ctx, accountID, unitID); err != nil {
 		t.Fatalf("事务提交后单元读取失败: %v", err)
 	}
-	setting, err := repos.AccountSetting.GetByKey(ctx, accountID, "billing-day")
-	if err != nil || setting.Value != "10" {
-		t.Fatalf("事务提交后配置 = %+v, %v", setting, err)
+	roomType, err := repos.RoomType.Get(ctx, accountID, roomTypeID)
+	if err != nil || roomType.Name != "一室一厅" {
+		t.Fatalf("事务提交后房型 = %+v, %v", roomType, err)
 	}
 }

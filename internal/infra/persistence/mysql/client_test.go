@@ -142,12 +142,12 @@ func TestBusinessSchemaWithLegacyTimestampDefaults(t *testing.T) {
 			}
 			createdAt := time.Date(2026, time.October, 1, 12, 0, 0, 0, time.UTC)
 			db.NowFunc = func() time.Time { return createdAt }
-			setting := &models.AccountSetting{Key: "test", Value: "value", AccountID: testAccountID("owner")}
-			if err := db.Create(setting).Error; err != nil {
+			roomType := &models.RoomType{Name: "一室一厅", AccountID: testAccountID("owner")}
+			if err := db.Create(roomType).Error; err != nil {
 				t.Fatal(err)
 			}
-			var saved models.AccountSetting
-			if err := db.First(&saved, setting.ID).Error; err != nil {
+			var saved models.RoomType
+			if err := db.First(&saved, roomType.ID).Error; err != nil {
 				t.Fatal(err)
 			}
 			if !saved.CreatedAt.Equal(createdAt) || !saved.UpdatedAt.Equal(createdAt) || saved.DeletedAt != nil {
@@ -155,10 +155,10 @@ func TestBusinessSchemaWithLegacyTimestampDefaults(t *testing.T) {
 			}
 			updatedAt := createdAt.Add(time.Hour)
 			db.NowFunc = func() time.Time { return updatedAt }
-			if err := db.Model(setting).Update("value", "updated").Error; err != nil {
+			if err := db.Model(roomType).Update("name", "两室一厅").Error; err != nil {
 				t.Fatal(err)
 			}
-			if err := db.First(&saved, setting.ID).Error; err != nil {
+			if err := db.First(&saved, roomType.ID).Error; err != nil {
 				t.Fatal(err)
 			}
 			if !saved.CreatedAt.Equal(createdAt) || !saved.UpdatedAt.Equal(updatedAt) {

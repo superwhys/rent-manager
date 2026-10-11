@@ -1,21 +1,5 @@
 basePath: /api
 definitions:
-  accountsetting.SettingsResponse:
-    additionalProperties:
-      type: string
-    type: object
-  accountsetting.UpdateSettingsCommand:
-    properties:
-      key:
-        maxLength: 64
-        type: string
-      value:
-        maxLength: 255
-        type: string
-    required:
-    - key
-    - value
-    type: object
   auth.EmailLoginRequest:
     properties:
       code:
@@ -81,14 +65,6 @@ definitions:
         type: string
       Username:
         type: string
-    type: object
-  ginutils.Ret-accountsetting_SettingsResponse:
-    properties:
-      code:
-        type: integer
-      data:
-        $ref: '#/definitions/accountsetting.SettingsResponse'
-      message: {}
     type: object
   ginutils.Ret-any:
     properties:
@@ -2024,42 +2000,6 @@ paths:
       summary: 生成房间月度账单
       tags:
       - rent_bill
-  /settings:
-    get:
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/ginutils.Ret-accountsetting_SettingsResponse'
-      security:
-      - BearerAuth: []
-      summary: 获取当前账号配置
-      tags:
-      - settings
-    put:
-      consumes:
-      - application/json
-      parameters:
-      - description: 账号配置
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/accountsetting.UpdateSettingsCommand'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/ginutils.Ret-accountsetting_SettingsResponse'
-      security:
-      - BearerAuth: []
-      summary: 更新当前账号配置
-      tags:
-      - settings
   /units:
     get:
       description: 本月已收款按北京时间当前账单月份的已收款账单总金额统计，单位为分；仅有单元及账单查看权限时返回。

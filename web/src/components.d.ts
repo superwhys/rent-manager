@@ -8,7 +8,6 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
-    AccountSettingsPanel: typeof import('./components/settings/AccountSettingsPanel.vue')['default']
     AppIcon: typeof import('./components/common/AppIcon.vue')['default']
     AppLayout: typeof import('./components/layout/AppLayout.vue')['default']
     AsyncState: typeof import('./components/common/AsyncState.vue')['default']

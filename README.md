@@ -9,7 +9,7 @@
 | 模块 | 当前能力 |
 | --- | --- |
 | 认证 | 邮箱验证码注册并设置密码，使用密码或验证码登录，查询与撤销会话 |
-| 账号与设置 | 通过会话获取 authkit 账号，读取和更新本项目的账号配置 |
+| 账号 | 通过会话获取 authkit 账号，修改当前账号名称 |
 | 房源单元（Unit） | 创建、查询、更新、删除楼栋/单元，区分自有与被授权房源，配置默认抄表项和抄表日 |
 | 房间 | 单元下创建与查询房间，维护房间信息、租金和出租状态 |
 | 房型 | 当前账号下的房型增删改查 |
@@ -49,6 +49,8 @@ CREATE DATABASE rent_manager
 ```
 
 服务启动时先检查权限表结构，再迁移 authkit 的认证表，通过 GORM AutoMigrate 创建或更新业务表；数据库账号需要相应权限。启动过程不负责创建数据库，也不自动初始化权限组或角色。权限目录由后端代码固定提供，无需数据库初始化。
+
+通用账号键值配置功能已移除，`/api/settings` 接口不再提供。已有数据库的 `account_settings` 表和数据保留，新数据库不再创建该表。
 
 新部署可使用空数据库。对于旧数据库，启动检查一旦发现原 `accounts` 表就会停止，避免把整型账号引用自动转换成无效的 authkit 身份。[账号迁移 SQL](migrations/20261009_authkit_accounts.sql) 仅适用于旧账号及相关业务表均为空的情况，会拒绝非空数据；请先检查脚本再按需手动执行。需要保留历史数据时，必须另行制定数据迁移方案，本项目不建立账号映射。
 
@@ -231,7 +233,6 @@ curl -X DELETE http://localhost:8080/api/auth/session \
 | POST | `/auth/password-login` | 邮箱密码登录 |
 | POST | `/auth/email-login` | 邮箱验证码登录 |
 | GET / DELETE | `/auth/session` | 查询当前账号与会话有效期、撤销当前会话 |
-| GET / PUT | `/settings` | 读取、更新账号设置 |
 | GET | `/home` | 首页聚合数据 |
 | GET / POST | `/units` | 单元列表、创建单元 |
 | GET / PUT / DELETE | `/units/:unit_id` | 单元详情、更新、删除 |
@@ -282,7 +283,7 @@ curl -X DELETE http://localhost:8080/api/auth/session \
 
 ## 权限与数据归属
 
-资源以 authkit 账号为归属边界。所有 `account_id`、`granted_by_account_id` 和可空的 `reader_id` 都直接使用 authkit 账号 ID（64 位小写十六进制字符串），单元、角色、房间等业务资源 ID 仍为整数。单元、角色、房型、抄表项和账号设置归属账号，房间归属单元，抄表记录和账单归属房间。
+资源以 authkit 账号为归属边界。所有 `account_id`、`granted_by_account_id` 和可空的 `reader_id` 都直接使用 authkit 账号 ID（64 位小写十六进制字符串），单元、角色、房间等业务资源 ID 仍为整数。单元、角色、房型和抄表项归属账号，房间归属单元，抄表记录和账单归属房间。
 
 - 账号可以管理自己拥有的资源；删除单元及管理单元授权仅限所有者。
 - 访问他人单元的业务数据时，服务检查该单元下的授权角色和权限代码。
