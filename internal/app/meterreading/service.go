@@ -104,6 +104,9 @@ func (s *Service) SaveRoomMonthReadings(
 		if item == nil {
 			return nil, domainmeterreading.ErrRoomMeterItemNotAssigned
 		}
+		if item.CalcType == domainmeteritem.CalcTypeFixed {
+			return nil, domainmeterreading.ErrFixedItemNoReading
+		}
 
 		previousReading, err := s.resolvePreviousReading(
 			ctx,
@@ -224,6 +227,9 @@ func (s *Service) buildRoomMonthReadings(
 		Readings:    make([]*MeterReadingLine, 0, len(room.MeterItems)),
 	}
 	for _, item := range room.MeterItems {
+		if item.CalcType == domainmeteritem.CalcTypeFixed {
+			continue
+		}
 		line, err := s.buildMeterReadingLine(
 			ctx,
 			accountID,

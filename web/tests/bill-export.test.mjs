@@ -29,11 +29,13 @@ function bill(id = 17) {
     period_month: '2026-10',
     base_rent: 100000,
     meter_fee: 1000,
-    total_amount: 101000,
+    fixed_fee: 5000,
+    total_amount: 106000,
     status: 'UNPAID',
     created_at: '2026-10-01T00:00:00Z',
     updated_at: '2026-10-01T00:00:00Z',
     meter_readings: [],
+    fixed_items: [{ meter_item_id: 2, code: '物业费', amount: 5000 }],
   }
 }
 

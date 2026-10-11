@@ -1,4 +1,6 @@
-export function yuanToUnitPrice(value: number): number | undefined {
+import type { CalculationType } from '@/types/meterItems'
+
+export function yuanToUnitPrice(value: number, calcType?: CalculationType): number | undefined {
   if (
     !Number.isFinite(value) ||
     value < 0 ||
@@ -6,5 +8,7 @@ export function yuanToUnitPrice(value: number): number | undefined {
   )
     return undefined
   // Preserve fractional cents while removing ordinary binary multiplication noise.
-  return Number((value * 100).toPrecision(15))
+  const price = Number((value * 100).toPrecision(15))
+  if (calcType === 'FIXED' && !Number.isSafeInteger(price)) return undefined
+  return price
 }

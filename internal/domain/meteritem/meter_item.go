@@ -1,6 +1,7 @@
 package meteritem
 
 import (
+	"math"
 	"strings"
 	"time"
 )
@@ -27,6 +28,9 @@ func NewMeterItem(params CreateParams) (*MeterItem, error) {
 		CalcType:  normalizeCalcType(params.CalcType),
 		Remark:    normalizeRemark(params.Remark),
 	}
+	if item.CalcType == CalcTypeFixed {
+		item.Unit = "月"
+	}
 	if err := item.Validate(); err != nil {
 		return nil, err
 	}
@@ -41,6 +45,9 @@ func (i *MeterItem) Update(params UpdateParams) error {
 	i.UnitPrice = params.UnitPrice
 	i.CalcType = normalizeCalcType(params.CalcType)
 	i.Remark = normalizeRemark(params.Remark)
+	if i.CalcType == CalcTypeFixed {
+		i.Unit = "月"
+	}
 	return i.Validate()
 }
 
@@ -54,6 +61,10 @@ func (i *MeterItem) Validate() error {
 	if i.Unit == "" {
 		return ErrUnitRequired
 	}
+	if i.CalcType == CalcTypeFixed {
+		_, err := i.FixedAmount()
+		return err
+	}
 	if i.UnitPrice < 0 {
 		return ErrInvalidUnitPrice
 	}
@@ -63,6 +74,18 @@ func (i *MeterItem) Validate() error {
 	default:
 		return ErrInvalidCalcType
 	}
+}
+
+// FixedAmount 返回无需抄表的每月固定金额，单位为分。
+func (i *MeterItem) FixedAmount() (int, error) {
+	if i.CalcType != CalcTypeFixed {
+		return 0, ErrInvalidCalcType
+	}
+	if math.IsNaN(i.UnitPrice) || math.IsInf(i.UnitPrice, 0) ||
+		i.UnitPrice < 0 || i.UnitPrice > MaxFixedAmount || math.Trunc(i.UnitPrice) != i.UnitPrice {
+		return 0, ErrInvalidFixedAmount
+	}
+	return int(i.UnitPrice), nil
 }
 
 func normalizeCalcType(calcType string) string {

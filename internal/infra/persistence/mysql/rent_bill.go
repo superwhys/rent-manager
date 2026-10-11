@@ -292,6 +292,8 @@ func (r *RentBillRepository) updateRentBillRecord(
 		m.BaseRent,
 		m.MeterFee,
 		m.MeterReadingsJSON,
+		m.FixedFee,
+		m.FixedItemsJSON,
 		m.TotalAmount,
 		m.Status,
 		m.PaidAt,
@@ -325,12 +327,23 @@ func toModelRentBill(bill *domainrentbill.RentBill) (*models.RentBill, error) {
 		encoded := string(data)
 		readingsJSON = &encoded
 	}
+	var fixedItemsJSON *string
+	if bill.FixedItems != nil {
+		data, err := json.Marshal(bill.FixedItems)
+		if err != nil {
+			return nil, fmt.Errorf("账单固定费用快照编码失败: %w", err)
+		}
+		encoded := string(data)
+		fixedItemsJSON = &encoded
+	}
 	return &models.RentBill{
 		RoomID:            bill.RoomID,
 		PeriodMonth:       bill.PeriodMonth,
 		BaseRent:          bill.BaseRent,
 		MeterFee:          bill.MeterFee,
 		MeterReadingsJSON: readingsJSON,
+		FixedFee:          bill.FixedFee,
+		FixedItemsJSON:    fixedItemsJSON,
 		TotalAmount:       bill.TotalAmount,
 		Status:            bill.Status,
 		PaidAt:            bill.PaidAt,
@@ -395,6 +408,12 @@ func toDomainRentBill(record *models.RentBill) (*domainrentbill.RentBill, error)
 			return nil, fmt.Errorf("账单抄表快照解码失败: %w", err)
 		}
 	}
+	var fixedItems []domainrentbill.FixedItemSnapshot
+	if record.FixedItemsJSON != nil {
+		if err := json.Unmarshal([]byte(*record.FixedItemsJSON), &fixedItems); err != nil {
+			return nil, fmt.Errorf("账单固定费用快照解码失败: %w", err)
+		}
+	}
 	return &domainrentbill.RentBill{
 		ID:            record.ID,
 		RoomID:        record.RoomID,
@@ -402,6 +421,8 @@ func toDomainRentBill(record *models.RentBill) (*domainrentbill.RentBill, error)
 		BaseRent:      record.BaseRent,
 		MeterFee:      record.MeterFee,
 		MeterReadings: readings,
+		FixedFee:      record.FixedFee,
+		FixedItems:    fixedItems,
 		TotalAmount:   record.TotalAmount,
 		Status:        record.Status,
 		PaidAt:        record.PaidAt,

@@ -1,4 +1,4 @@
-export type CalculationType = 'DIFFERENCE' | 'DIRECT'
+export type CalculationType = 'DIFFERENCE' | 'DIRECT' | 'FIXED'
 
 export interface MeterItem {
   id: number

@@ -4,6 +4,7 @@ import type { FormInstance, FormRules } from 'element-plus'
 import type { Room, RoomUpdateInput } from '@/types/rooms'
 import type { RoomType } from '@/types/roomTypes'
 import type { Unit, UnitMeterItem } from '@/types/units'
+import { formatMoney } from '@/utils/format'
 
 const props = defineProps<{
   initial?: Room
@@ -227,12 +228,15 @@ async function submit() {
           v-for="item in meterOptions"
           :key="item.id"
           :value="item.id"
-          :label="`${item.code} · ${item.unit}`"
+          :label="item.calc_type === 'FIXED'
+            ? `${item.code} · 固定 ${formatMoney(item.unit_price)}/月`
+            : `${item.code} · ${item.unit}`"
         />
       </el-select>
       <p v-if="!initial" class="muted form-hint">
         新房间初始为空置，楼栋的默认收费项目会自动加入。
       </p>
+      <p class="muted form-hint">固定计费项无需抄表，每月生成账单时自动计入。</p>
     </el-form-item>
     <el-alert
       v-if="error || validationError"

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	appcore "github.com/superwhys/rent-manager/internal/app"
+	domainmeteritem "github.com/superwhys/rent-manager/internal/domain/meteritem"
 	domainmeterreading "github.com/superwhys/rent-manager/internal/domain/meterreading"
 	domainrbac "github.com/superwhys/rent-manager/internal/domain/rbac"
 	domainrentbill "github.com/superwhys/rent-manager/internal/domain/rentbill"
@@ -350,9 +351,11 @@ func isRoomMeterReadingComplete(
 func roomMeterItemIDs(room *domainroom.Room) []int {
 	ids := make([]int, 0, len(room.MeterItems))
 	for _, item := range room.MeterItems {
-		ids = append(ids, item.ID)
+		if item.CalcType != domainmeteritem.CalcTypeFixed {
+			ids = append(ids, item.ID)
+		}
 	}
-	if len(ids) > 0 {
+	if room.MeterItems != nil {
 		return ids
 	}
 	return room.MeterItemIDs

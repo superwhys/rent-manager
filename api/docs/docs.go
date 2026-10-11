@@ -469,6 +469,11 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "DIFFERENCE",
+                            "DIRECT",
+                            "FIXED"
+                        ],
                         "type": "string",
                         "description": "计费类型",
                         "name": "calc_type",
@@ -496,6 +501,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "支持 DIFFERENCE、DIRECT 和 FIXED。FIXED 按月自动计费，unit_price 为非负整数分，unit 规范为月，无需抄表。",
                 "consumes": [
                     "application/json"
                 ],
@@ -571,6 +577,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "FIXED 按月自动计费，unit_price 为非负整数分，unit 规范为月；修改项目不会改变已保存账单，未收款账单重新生成时更新快照。",
                 "consumes": [
                     "application/json"
                 ],
@@ -616,7 +623,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "抄表明细为生成账单时的冻结数据，历史无快照账单的 meter_readings 为 null。",
+                "description": "meter_readings 和 fixed_items 为生成账单时的冻结明细，历史无快照时为 null，新账单无对应项目时为 []。fixed_items 包含 meter_item_id、code、amount（分），只需 rent_bill.view 权限。",
                 "produces": [
                     "application/json"
                 ],
@@ -1443,6 +1450,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "按已绑定项目计算抄表费与每月固定费；固定项无需抄表。未收款账单重新生成会替换金额及快照，已收款或取消账单跳过。",
                 "consumes": [
                     "application/json"
                 ],
@@ -1914,6 +1922,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "为当前已出租房间生成账单，自动计入已绑定的每月固定费；固定项无需抄表。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2557,15 +2566,15 @@ const docTemplate = `{
         "meteritem.CreateMeterItemCommand": {
             "type": "object",
             "required": [
-                "code",
-                "unit"
+                "code"
             ],
             "properties": {
                 "calc_type": {
                     "type": "string",
                     "enum": [
                         "DIFFERENCE",
-                        "DIRECT"
+                        "DIRECT",
+                        "FIXED"
                     ]
                 },
                 "code": {
@@ -2618,8 +2627,7 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "MeterItemID",
-                "code",
-                "unit"
+                "code"
             ],
             "properties": {
                 "MeterItemID": {
@@ -2630,7 +2638,8 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "DIFFERENCE",
-                        "DIRECT"
+                        "DIRECT",
+                        "FIXED"
                     ]
                 },
                 "code": {
@@ -3098,6 +3107,20 @@ const docTemplate = `{
                 }
             }
         },
+        "rentbill.FixedItemResponse": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "meter_item_id": {
+                    "type": "integer"
+                }
+            }
+        },
         "rentbill.GenerateRoomRentBillCommand": {
             "type": "object",
             "required": [
@@ -3177,6 +3200,15 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "fixed_fee": {
+                    "type": "integer"
+                },
+                "fixed_items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.FixedItemResponse"
+                    }
+                },
                 "id": {
                     "type": "integer"
                 },
@@ -3220,6 +3252,9 @@ const docTemplate = `{
                 },
                 "created_at": {
                     "type": "string"
+                },
+                "fixed_fee": {
+                    "type": "integer"
                 },
                 "id": {
                     "type": "integer"

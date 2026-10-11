@@ -36,6 +36,7 @@ const statusLabels = { UNPAID: '待收款', PAID: '已收款', CANCELLED: '已�
       <div class="bill-breakdown">
         <span>租金 {{ formatMoney(bill.base_rent) }}</span>
         <span class="muted">抄表 {{ formatMoney(bill.meter_fee) }}</span>
+        <span class="muted">固定费用 {{ formatMoney(bill.fixed_fee) }}</span>
       </div>
       <strong class="bill-amount">{{ formatMoney(bill.total_amount) }}</strong>
       <span class="bill-status" :class="bill.status.toLowerCase()">

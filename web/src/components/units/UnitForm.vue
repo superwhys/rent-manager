@@ -2,6 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import type { Unit, UnitInput, UnitMeterItem } from '@/types/units'
+import { formatMoney } from '@/utils/format'
 
 const props = defineProps<{
   initial?: Unit
@@ -160,7 +161,9 @@ async function submit() {
         <el-option
           v-for="item in meterOptions"
           :key="item.id"
-          :label="`${item.code} · ${item.unit}`"
+          :label="item.calc_type === 'FIXED'
+            ? `${item.code} · 固定 ${formatMoney(item.unit_price)}/月`
+            : `${item.code} · ${item.unit}`"
           :value="item.id"
         />
       </el-select>
@@ -169,6 +172,7 @@ async function submit() {
       </p>
       <p class="muted form-hint">
         新建房间会自动使用这些收费项目。修改后不影响已有房间。
+        固定计费项无需抄表，每月生成账单时自动计入。
       </p>
     </el-form-item>
     <el-alert

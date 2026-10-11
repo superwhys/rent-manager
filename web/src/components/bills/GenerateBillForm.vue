@@ -43,7 +43,9 @@ function submit() {
 
 <template>
   <form class="generate-form" @submit.prevent="submit">
-    <p class="muted form-intro">按房间租金和当月抄表费用生成账单，请先完成当月抄表。</p>
+    <p class="muted form-intro">
+      按房间租金和当月抄表费用生成账单，已配置的固定计费项会自动加入。请先完成当月抄表。
+    </p>
     <label class="field">
       <span>账单月份</span>
       <el-date-picker

@@ -8,9 +8,9 @@ import (
 // CreateMeterItemCommand 是创建抄表项的请求体。
 type CreateMeterItemCommand struct {
 	Code      string  `json:"code"       validate:"required,max=255"`
-	Unit      string  `json:"unit"       validate:"required,max=255"`
+	Unit      string  `json:"unit"       validate:"max=255"`
 	UnitPrice float64 `json:"unit_price" validate:"min=0"`
-	CalcType  string  `json:"calc_type"  validate:"omitempty,oneof=DIFFERENCE DIRECT"`
+	CalcType  string  `json:"calc_type"  validate:"omitempty,oneof=DIFFERENCE DIRECT FIXED"`
 	Remark    *string `json:"remark"`
 }
 
@@ -18,9 +18,9 @@ type CreateMeterItemCommand struct {
 type UpdateMeterItemCommand struct {
 	MeterItemID int     `uri:"meter_item_id" validate:"required,min=1"`
 	Code        string  `                    validate:"required,max=255"                  json:"code"`
-	Unit        string  `                    validate:"required,max=255"                  json:"unit"`
+	Unit        string  `                    validate:"max=255"                           json:"unit"`
 	UnitPrice   float64 `                    validate:"min=0"                             json:"unit_price"`
-	CalcType    string  `                    validate:"omitempty,oneof=DIFFERENCE DIRECT" json:"calc_type"`
+	CalcType    string  `                    validate:"omitempty,oneof=DIFFERENCE DIRECT FIXED" json:"calc_type"`
 	Remark      *string `                                                                 json:"remark"`
 }
 
@@ -30,7 +30,7 @@ type ListMeterItemsQuery struct {
 
 	Code     string `form:"code"`
 	IsSystem *bool  `form:"is_system"`
-	CalcType string `form:"calc_type" validate:"omitempty,oneof=DIFFERENCE DIRECT"`
+	CalcType string `form:"calc_type" validate:"omitempty,oneof=DIFFERENCE DIRECT FIXED"`
 	UnitID   int    `form:"unit_id" json:"-" validate:"omitempty,min=1"`
 }
 

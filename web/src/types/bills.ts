@@ -8,6 +8,7 @@ export interface RentBill {
   period_month: string
   base_rent: number
   meter_fee: number
+  fixed_fee: number
   total_amount: number
   status: BillStatus
   paid_at?: string
@@ -16,8 +17,15 @@ export interface RentBill {
   updated_at: string
 }
 
+export interface BillFixedItem {
+  meter_item_id: number
+  code: string
+  amount: number
+}
+
 export interface RentBillDetail extends RentBill {
   meter_readings: MeterReadingLine[] | null
+  fixed_items: BillFixedItem[] | null
 }
 
 export interface BillQuery {

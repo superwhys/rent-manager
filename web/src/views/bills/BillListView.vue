@@ -196,7 +196,7 @@ async function saveMutation() {
 async function showDetail(bill: RentBill) {
   const currentRequest = ++detailRequestId
   if (detail.value?.id !== bill.id || !detailLoaded.value) {
-    detail.value = { ...bill, meter_readings: null }
+    detail.value = { ...bill, meter_readings: null, fixed_items: null }
     detailLoaded.value = false
   }
   detailOpen.value = true
@@ -572,6 +572,10 @@ onBeforeUnmount(() => {
                 <dd>{{ formatMoney(detail.meter_fee) }}</dd>
               </div>
               <div>
+                <dt>固定费用</dt>
+                <dd>{{ formatMoney(detail.fixed_fee) }}</dd>
+              </div>
+              <div>
                 <dt>总金额</dt>
                 <dd>
                   <strong>{{ formatMoney(detail.total_amount) }}</strong>
@@ -598,6 +602,25 @@ onBeforeUnmount(() => {
                 <dd>{{ detail.remark || '—' }}</dd>
               </div>
             </dl>
+            <section class="bill-readings-section bill-fixed-items" aria-label="账单固定费用明细">
+              <h3>固定费用明细</h3>
+              <template v-if="detail.fixed_items">
+                <p>以下为 {{ detail.period_month }} 账单生成时保存的固定费用。</p>
+                <dl v-if="detail.fixed_items.length" class="bill-details fixed-item-details">
+                  <div v-for="item in detail.fixed_items" :key="item.meter_item_id">
+                    <dt>{{ item.code }}</dt>
+                    <dd>{{ formatMoney(item.amount) }}</dd>
+                  </div>
+                </dl>
+                <p v-else>生成账单时，该房间未配置固定计费项。</p>
+              </template>
+              <template v-else>
+                <p>此历史账单未保存生成时的固定费用明细。</p>
+                <p v-if="detail.status === 'UNPAID'">
+                  重新生成该月份账单后，可保存本次生成时的固定费用明细。
+                </p>
+              </template>
+            </section>
             <section class="bill-readings-section" aria-label="账单抄表明细">
               <BillMeterReadings
                 v-if="detail.meter_readings"
@@ -783,16 +806,27 @@ onBeforeUnmount(() => {
   padding-top: 1.5rem;
   border-top: 1px solid var(--border, #edf0f3);
 }
-.bill-readings-missing h3 {
+.bill-readings-missing h3,
+.bill-fixed-items h3 {
   margin: 0 0 0.75rem;
   font-size: 0.9375rem;
   font-weight: 600;
 }
-.bill-readings-missing p {
+.bill-readings-missing p,
+.bill-fixed-items p {
   margin: 0.25rem 0 0;
   color: var(--text-secondary, #67717c);
   font-size: 0.8125rem;
   line-height: 1.7;
+}
+.fixed-item-details {
+  margin-top: 1rem;
+}
+.fixed-item-details > div {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.fixed-item-details dt {
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 600px) {

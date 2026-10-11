@@ -7,6 +7,7 @@ import (
 	"time"
 
 	appcore "github.com/superwhys/rent-manager/internal/app"
+	domainmeteritem "github.com/superwhys/rent-manager/internal/domain/meteritem"
 	domainmeterreading "github.com/superwhys/rent-manager/internal/domain/meterreading"
 	domainrbac "github.com/superwhys/rent-manager/internal/domain/rbac"
 	domainrentbill "github.com/superwhys/rent-manager/internal/domain/rentbill"
@@ -293,12 +294,18 @@ func (s *Service) buildGeneratedBill(
 	if err != nil {
 		return nil, err
 	}
+	fixedFee, fixedItems, err := buildFixedItemSnapshots(room)
+	if err != nil {
+		return nil, err
+	}
 	return domainrentbill.GenerateRentBill(domainrentbill.GenerateParams{
 		RoomID:        room.ID,
 		PeriodMonth:   periodMonth,
 		BaseRent:      room.Price,
 		MeterFee:      meterFee,
 		MeterReadings: readings,
+		FixedFee:      fixedFee,
+		FixedItems:    fixedItems,
 		Remark:        remark,
 	})
 }
@@ -309,8 +316,14 @@ func (s *Service) buildMeterReadingSnapshots(
 	room *domainroom.Room,
 	periodMonth string,
 ) (int, []domainrentbill.MeterReadingSnapshot, error) {
-	snapshots := make([]domainrentbill.MeterReadingSnapshot, 0, len(room.MeterItems))
-	if len(room.MeterItems) == 0 {
+	meterItems := make([]*domainmeteritem.MeterItem, 0, len(room.MeterItems))
+	for _, item := range room.MeterItems {
+		if item.CalcType != domainmeteritem.CalcTypeFixed {
+			meterItems = append(meterItems, item)
+		}
+	}
+	snapshots := make([]domainrentbill.MeterReadingSnapshot, 0, len(meterItems))
+	if len(meterItems) == 0 {
 		return 0, snapshots, nil
 	}
 	readings, err := s.meterReadingRepo.List(ctx, accountID, domainmeterreading.ListQuery{
@@ -325,7 +338,7 @@ func (s *Service) buildMeterReadingSnapshots(
 		readingByMeterItemID[reading.MeterItemID] = reading
 	}
 	total := 0
-	for _, item := range room.MeterItems {
+	for _, item := range meterItems {
 		reading := readingByMeterItemID[item.ID]
 		if reading == nil || reading.UsageAmount == nil {
 			return 0, nil, domainrentbill.ErrMeterReadingMissing
@@ -351,6 +364,30 @@ func (s *Service) buildMeterReadingSnapshots(
 			Remark:          cloneSnapshotValue(reading.Remark),
 			Fee:             fee,
 			IsRecorded:      true,
+		})
+	}
+	return total, snapshots, nil
+}
+
+func buildFixedItemSnapshots(room *domainroom.Room) (int, []domainrentbill.FixedItemSnapshot, error) {
+	snapshots := make([]domainrentbill.FixedItemSnapshot, 0)
+	total := 0
+	for _, item := range room.MeterItems {
+		if item.CalcType != domainmeteritem.CalcTypeFixed {
+			continue
+		}
+		amount, err := item.FixedAmount()
+		if err != nil {
+			return 0, nil, err
+		}
+		if amount > domainmeteritem.MaxFixedAmount-total {
+			return 0, nil, domainrentbill.ErrInvalidFixedFee
+		}
+		total += amount
+		snapshots = append(snapshots, domainrentbill.FixedItemSnapshot{
+			MeterItemID: item.ID,
+			Code:        item.Code,
+			Amount:      amount,
 		})
 	}
 	return total, snapshots, nil

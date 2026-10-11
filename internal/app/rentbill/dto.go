@@ -71,6 +71,7 @@ type RentBillResponse struct {
 	PeriodMonth string     `json:"period_month"`
 	BaseRent    int        `json:"base_rent"`
 	MeterFee    int        `json:"meter_fee"`
+	FixedFee    int        `json:"fixed_fee"`
 	TotalAmount int        `json:"total_amount"`
 	Status      string     `json:"status"`
 	PaidAt      *time.Time `json:"paid_at,omitempty"`
@@ -79,15 +80,33 @@ type RentBillResponse struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
-// RentBillDetailResponse 是账单详情，抄表项为开单时保存的快照；历史无快照账单返回 null。
+// RentBillDetailResponse 是账单详情，费用明细为开单时保存的快照；历史无快照账单返回 null。
 type RentBillDetailResponse struct {
 	RentBillResponse
 	MeterReadings []appmeterreading.MeterReadingLineResponse `json:"meter_readings"`
+	FixedItems    []FixedItemResponse                        `json:"fixed_items"`
+}
+
+// FixedItemResponse 是开单时保存的固定计费明细。
+type FixedItemResponse struct {
+	MeterItemID int    `json:"meter_item_id"`
+	Code        string `json:"code"`
+	Amount      int    `json:"amount"`
 }
 
 // ToRentBillDetailResponse 将账单及其冻结抄表明细转换为响应。
 func ToRentBillDetailResponse(bill *domainrentbill.RentBill) RentBillDetailResponse {
 	response := RentBillDetailResponse{RentBillResponse: ToRentBillResponse(bill)}
+	if bill.FixedItems != nil {
+		response.FixedItems = make([]FixedItemResponse, 0, len(bill.FixedItems))
+		for _, item := range bill.FixedItems {
+			response.FixedItems = append(response.FixedItems, FixedItemResponse{
+				MeterItemID: item.MeterItemID,
+				Code:        item.Code,
+				Amount:      item.Amount,
+			})
+		}
+	}
 	if bill.MeterReadings == nil {
 		return response
 	}
@@ -128,6 +147,7 @@ func ToRentBillResponse(bill *domainrentbill.RentBill) RentBillResponse {
 		PeriodMonth: bill.PeriodMonth,
 		BaseRent:    bill.BaseRent,
 		MeterFee:    bill.MeterFee,
+		FixedFee:    bill.FixedFee,
 		TotalAmount: bill.TotalAmount,
 		Status:      bill.Status,
 		PaidAt:      bill.PaidAt,

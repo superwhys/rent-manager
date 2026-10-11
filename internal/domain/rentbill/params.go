@@ -7,6 +7,7 @@ type CreateParams struct {
 	PeriodMonth string
 	BaseRent    int
 	MeterFee    int
+	FixedFee    int
 	Status      string
 	PaidAt      *time.Time
 	Remark      *string
@@ -18,6 +19,8 @@ type GenerateParams struct {
 	BaseRent      int
 	MeterFee      int
 	MeterReadings []MeterReadingSnapshot
+	FixedFee      int
+	FixedItems    []FixedItemSnapshot
 	Remark        *string
 }
 
@@ -27,6 +30,7 @@ type UpdateParams struct {
 	PeriodMonth string
 	BaseRent    int
 	MeterFee    int
+	FixedFee    int
 	Status      string
 	PaidAt      *time.Time
 	Remark      *string

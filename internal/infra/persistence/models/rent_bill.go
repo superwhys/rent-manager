@@ -11,6 +11,8 @@ type RentBill struct {
 	BaseRent          int        `gorm:"column:base_rent;type:bigint;not null;default:0"`
 	MeterFee          int        `gorm:"column:meter_fee;type:bigint;not null;default:0"`
 	MeterReadingsJSON *string    `gorm:"column:meter_readings;type:json"`
+	FixedFee          int        `gorm:"column:fixed_fee;type:bigint;not null;default:0"`
+	FixedItemsJSON    *string    `gorm:"column:fixed_items;type:json"`
 	TotalAmount       int        `gorm:"column:total_amount;type:bigint;not null;default:0"`
 	Status            string     `gorm:"column:status;type:enum('UNPAID','PAID','CANCELLED');not null;default:UNPAID;index:rentbill_status"`
 	PaidAt            *time.Time `gorm:"column:paid_at"`

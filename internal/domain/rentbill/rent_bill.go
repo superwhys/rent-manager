@@ -3,6 +3,8 @@ package rentbill
 import (
 	"strings"
 	"time"
+
+	domainmeteritem "github.com/superwhys/rent-manager/internal/domain/meteritem"
 )
 
 type RentBill struct {
@@ -12,6 +14,8 @@ type RentBill struct {
 	BaseRent      int
 	MeterFee      int
 	MeterReadings []MeterReadingSnapshot
+	FixedFee      int
+	FixedItems    []FixedItemSnapshot
 	TotalAmount   int
 	Status        string
 	PaidAt        *time.Time
@@ -27,6 +31,7 @@ func NewRentBill(params CreateParams) (*RentBill, error) {
 		PeriodMonth: strings.TrimSpace(params.PeriodMonth),
 		BaseRent:    params.BaseRent,
 		MeterFee:    params.MeterFee,
+		FixedFee:    params.FixedFee,
 		Status:      normalizeStatus(params.Status),
 		PaidAt:      params.PaidAt,
 		Remark:      normalizeRemark(params.Remark),
@@ -39,11 +44,18 @@ func NewRentBill(params CreateParams) (*RentBill, error) {
 }
 
 func GenerateRentBill(params GenerateParams) (*RentBill, error) {
+	if params.BaseRent >= 0 && params.MeterFee >= 0 && params.FixedFee >= 0 &&
+		(params.BaseRent > domainmeteritem.MaxFixedAmount ||
+			params.MeterFee > domainmeteritem.MaxFixedAmount-params.BaseRent ||
+			params.FixedFee > domainmeteritem.MaxFixedAmount-params.BaseRent-params.MeterFee) {
+		return nil, ErrInvalidTotalAmount
+	}
 	bill, err := NewRentBill(CreateParams{
 		RoomID:      params.RoomID,
 		PeriodMonth: params.PeriodMonth,
 		BaseRent:    params.BaseRent,
 		MeterFee:    params.MeterFee,
+		FixedFee:    params.FixedFee,
 		Status:      StatusUnpaid,
 		Remark:      params.Remark,
 	})
@@ -51,6 +63,7 @@ func GenerateRentBill(params GenerateParams) (*RentBill, error) {
 		return nil, err
 	}
 	bill.MeterReadings = params.MeterReadings
+	bill.FixedItems = params.FixedItems
 	return bill, nil
 }
 
@@ -60,6 +73,7 @@ func (b *RentBill) Update(params UpdateParams) error {
 	b.PeriodMonth = strings.TrimSpace(params.PeriodMonth)
 	b.BaseRent = params.BaseRent
 	b.MeterFee = params.MeterFee
+	b.FixedFee = params.FixedFee
 	b.Status = normalizeStatus(params.Status)
 	b.PaidAt = params.PaidAt
 	b.Remark = normalizeRemark(params.Remark)
@@ -83,6 +97,9 @@ func (b *RentBill) Validate() error {
 	if b.MeterFee < 0 {
 		return ErrInvalidMeterFee
 	}
+	if b.FixedFee < 0 {
+		return ErrInvalidFixedFee
+	}
 	if b.TotalAmount < 0 {
 		return ErrInvalidTotalAmount
 	}
@@ -98,7 +115,7 @@ func (b *RentBill) Validate() error {
 }
 
 func (b *RentBill) CalculateTotal() {
-	b.TotalAmount = b.BaseRent + b.MeterFee
+	b.TotalAmount = b.BaseRent + b.MeterFee + b.FixedFee
 }
 
 func (b *RentBill) MarkPaid(paidAt time.Time) error {

@@ -339,6 +339,7 @@ definitions:
         enum:
         - DIFFERENCE
         - DIRECT
+        - FIXED
         type: string
       code:
         maxLength: 255
@@ -353,7 +354,6 @@ definitions:
         type: number
     required:
     - code
-    - unit
     type: object
   meteritem.MeterItemResponse:
     properties:
@@ -383,6 +383,7 @@ definitions:
         enum:
         - DIFFERENCE
         - DIRECT
+        - FIXED
         type: string
       code:
         maxLength: 255
@@ -398,7 +399,6 @@ definitions:
     required:
     - MeterItemID
     - code
-    - unit
     type: object
   meterreading.MeterItemSummaryResponse:
     properties:
@@ -700,6 +700,15 @@ definitions:
     required:
     - RentBillID
     type: object
+  rentbill.FixedItemResponse:
+    properties:
+      amount:
+        type: integer
+      code:
+        type: string
+      meter_item_id:
+        type: integer
+    type: object
   rentbill.GenerateRoomRentBillCommand:
     properties:
       RoomID:
@@ -753,6 +762,12 @@ definitions:
         type: integer
       created_at:
         type: string
+      fixed_fee:
+        type: integer
+      fixed_items:
+        items:
+          $ref: '#/definitions/rentbill.FixedItemResponse'
+        type: array
       id:
         type: integer
       meter_fee:
@@ -782,6 +797,8 @@ definitions:
         type: integer
       created_at:
         type: string
+      fixed_fee:
+        type: integer
       id:
         type: integer
       meter_fee:
@@ -1368,6 +1385,10 @@ paths:
         name: is_system
         type: boolean
       - description: 计费类型
+        enum:
+        - DIFFERENCE
+        - DIRECT
+        - FIXED
         in: query
         name: calc_type
         type: string
@@ -1390,6 +1411,8 @@ paths:
     post:
       consumes:
       - application/json
+      description: 支持 DIFFERENCE、DIRECT 和 FIXED。FIXED 按月自动计费，unit_price 为非负整数分，unit
+        规范为月，无需抄表。
       parameters:
       - description: 抄表项信息
         in: body
@@ -1436,6 +1459,7 @@ paths:
     put:
       consumes:
       - application/json
+      description: FIXED 按月自动计费，unit_price 为非负整数分，unit 规范为月；修改项目不会改变已保存账单，未收款账单重新生成时更新快照。
       parameters:
       - description: 抄表项ID
         in: path
@@ -1462,7 +1486,8 @@ paths:
       - meter_item
   /rent-bills/{rent_bill_id}:
     get:
-      description: 抄表明细为生成账单时的冻结数据，历史无快照账单的 meter_readings 为 null。
+      description: meter_readings 和 fixed_items 为生成账单时的冻结明细，历史无快照时为 null，新账单无对应项目时为
+        []。fixed_items 包含 meter_item_id、code、amount（分），只需 rent_bill.view 权限。
       parameters:
       - description: 账单ID
         in: path
@@ -1976,6 +2001,7 @@ paths:
     post:
       consumes:
       - application/json
+      description: 按已绑定项目计算抄表费与每月固定费；固定项无需抄表。未收款账单重新生成会替换金额及快照，已收款或取消账单跳过。
       parameters:
       - description: 房间ID
         in: path
@@ -2270,6 +2296,7 @@ paths:
     post:
       consumes:
       - application/json
+      description: 为当前已出租房间生成账单，自动计入已绑定的每月固定费；固定项无需抄表。
       parameters:
       - description: 单元ID
         in: path

@@ -35,6 +35,8 @@ func newRentBill(db *gorm.DB, opts ...gen.DOOption) rentBill {
 	_rentBill.BaseRent = field.NewInt(tableName, "base_rent")
 	_rentBill.MeterFee = field.NewInt(tableName, "meter_fee")
 	_rentBill.MeterReadingsJSON = field.NewString(tableName, "meter_readings")
+	_rentBill.FixedFee = field.NewInt(tableName, "fixed_fee")
+	_rentBill.FixedItemsJSON = field.NewString(tableName, "fixed_items")
 	_rentBill.TotalAmount = field.NewInt(tableName, "total_amount")
 	_rentBill.Status = field.NewString(tableName, "status")
 	_rentBill.PaidAt = field.NewTime(tableName, "paid_at")
@@ -86,6 +88,8 @@ type rentBill struct {
 	BaseRent          field.Int
 	MeterFee          field.Int
 	MeterReadingsJSON field.String
+	FixedFee          field.Int
+	FixedItemsJSON    field.String
 	TotalAmount       field.Int
 	Status            field.String
 	PaidAt            field.Time
@@ -116,6 +120,8 @@ func (r *rentBill) updateTableName(table string) *rentBill {
 	r.BaseRent = field.NewInt(table, "base_rent")
 	r.MeterFee = field.NewInt(table, "meter_fee")
 	r.MeterReadingsJSON = field.NewString(table, "meter_readings")
+	r.FixedFee = field.NewInt(table, "fixed_fee")
+	r.FixedItemsJSON = field.NewString(table, "fixed_items")
 	r.TotalAmount = field.NewInt(table, "total_amount")
 	r.Status = field.NewString(table, "status")
 	r.PaidAt = field.NewTime(table, "paid_at")
@@ -145,7 +151,7 @@ func (r *rentBill) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (r *rentBill) fillFieldMap() {
-	r.fieldMap = make(map[string]field.Expr, 14)
+	r.fieldMap = make(map[string]field.Expr, 16)
 	r.fieldMap["id"] = r.ID
 	r.fieldMap["created_at"] = r.CreatedAt
 	r.fieldMap["updated_at"] = r.UpdatedAt
@@ -154,6 +160,8 @@ func (r *rentBill) fillFieldMap() {
 	r.fieldMap["base_rent"] = r.BaseRent
 	r.fieldMap["meter_fee"] = r.MeterFee
 	r.fieldMap["meter_readings"] = r.MeterReadingsJSON
+	r.fieldMap["fixed_fee"] = r.FixedFee
+	r.fieldMap["fixed_items"] = r.FixedItemsJSON
 	r.fieldMap["total_amount"] = r.TotalAmount
 	r.fieldMap["status"] = r.Status
 	r.fieldMap["paid_at"] = r.PaidAt

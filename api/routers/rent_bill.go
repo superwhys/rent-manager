@@ -60,6 +60,7 @@ func ListRoomRentBillsHandler(rentBillService *apprentbill.Service) gin.HandlerF
 
 // GenerateRoomRentBillHandler godoc
 // @Summary 生成房间月度账单
+// @Description 按已绑定项目计算抄表费与每月固定费；固定项无需抄表。未收款账单重新生成会替换金额及快照，已收款或取消账单跳过。
 // @Tags rent_bill
 // @Accept json
 // @Produce json
@@ -120,6 +121,7 @@ func ListUnitRentBillsHandler(rentBillService *apprentbill.Service) gin.HandlerF
 
 // GenerateUnitRentBillsHandler godoc
 // @Summary 批量生成单元月度账单
+// @Description 为当前已出租房间生成账单，自动计入已绑定的每月固定费；固定项无需抄表。
 // @Tags rent_bill
 // @Accept json
 // @Produce json
@@ -150,7 +152,7 @@ func GenerateUnitRentBillsHandler(rentBillService *apprentbill.Service) gin.Hand
 
 // GetRentBillHandler godoc
 // @Summary 获取账单详情
-// @Description 抄表明细为生成账单时的冻结数据，历史无快照账单的 meter_readings 为 null。
+// @Description meter_readings 和 fixed_items 为生成账单时的冻结明细，历史无快照时为 null，新账单无对应项目时为 []。fixed_items 包含 meter_item_id、code、amount（分），只需 rent_bill.view 权限。
 // @Tags rent_bill
 // @Produce json
 // @Param rent_bill_id path int true "账单ID"

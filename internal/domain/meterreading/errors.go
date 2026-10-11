@@ -23,4 +23,5 @@ var (
 	ErrRoomMeterItemNotAssigned = xerr.New(205018, "房间未绑定该抄表项")
 	ErrReadingsRequired         = xerr.New(205019, "抄表记录不能为空")
 	ErrDuplicateMeterItem       = xerr.New(205020, "抄表项不能重复")
+	ErrFixedItemNoReading       = xerr.New(205021, "固定计费项无需抄表")
 )
