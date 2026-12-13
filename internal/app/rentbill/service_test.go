@@ -292,6 +292,7 @@ func (r *fakeRentBillRepo) List(
 func (r *fakeRentBillRepo) SaveGeneratedBills(
 	ctx context.Context,
 	accountID string,
+	unitID int,
 	bills []*domainrentbill.RentBill,
 ) (*domainrentbill.SaveGeneratedBillsResult, error) {
 	r.saved = append([]*domainrentbill.RentBill(nil), bills...)
@@ -305,6 +306,14 @@ func (r *fakeRentBillRepo) SaveGeneratedBills(
 		result.Saved = append(result.Saved, bill)
 	}
 	return result, nil
+}
+
+func (r *fakeRentBillRepo) SetStatus(
+	ctx context.Context,
+	accountID string,
+	bill *domainrentbill.RentBill,
+) (*domainrentbill.RentBill, error) {
+	return r.Update(ctx, accountID, bill)
 }
 
 func (r *fakeRentBillRepo) Update(
@@ -377,6 +386,7 @@ func (r *fakeMeterReadingRepo) List(
 func (r *fakeMeterReadingRepo) SaveRoomMonth(
 	ctx context.Context,
 	accountID string,
+	unitID int,
 	readings []*domainmeterreading.MeterReading,
 ) ([]*domainmeterreading.MeterReading, error) {
 	return readings, nil
@@ -452,12 +462,13 @@ func (r *fakeRoomRepo) Count(
 func (r *fakeRoomRepo) Update(
 	ctx context.Context,
 	accountID string,
+	originalUnitID int,
 	room *domainroom.Room,
 ) (*domainroom.Room, error) {
 	return room, nil
 }
 
-func (r *fakeRoomRepo) Delete(ctx context.Context, accountID string, id int) error {
+func (r *fakeRoomRepo) Delete(ctx context.Context, accountID string, unitID, id int) error {
 	return nil
 }
 

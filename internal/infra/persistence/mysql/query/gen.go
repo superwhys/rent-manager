@@ -19,8 +19,14 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 	return &Query{
 		db:                        db,
 		Account:                   newAccount(db, opts...),
+		BillItem:                  newBillItem(db, opts...),
+		BillingOperation:          newBillingOperation(db, opts...),
+		CheckoutSettlement:        newCheckoutSettlement(db, opts...),
 		MeterItem:                 newMeterItem(db, opts...),
 		MeterReading:              newMeterReading(db, opts...),
+		MeterReview:               newMeterReview(db, opts...),
+		Payment:                   newPayment(db, opts...),
+		PaymentAllocation:         newPaymentAllocation(db, opts...),
 		PermissionGroup:           newPermissionGroup(db, opts...),
 		PermissionGroupPermission: newPermissionGroupPermission(db, opts...),
 		RentBill:                  newRentBill(db, opts...),
@@ -29,6 +35,8 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 		Room:                      newRoom(db, opts...),
 		RoomMeterItem:             newRoomMeterItem(db, opts...),
 		RoomType:                  newRoomType(db, opts...),
+		Tenant:                    newTenant(db, opts...),
+		TenantTerm:                newTenantTerm(db, opts...),
 		Unit:                      newUnit(db, opts...),
 		UnitAccountRole:           newUnitAccountRole(db, opts...),
 		UnitMeterItem:             newUnitMeterItem(db, opts...),
@@ -39,8 +47,14 @@ type Query struct {
 	db *gorm.DB
 
 	Account                   account
+	BillItem                  billItem
+	BillingOperation          billingOperation
+	CheckoutSettlement        checkoutSettlement
 	MeterItem                 meterItem
 	MeterReading              meterReading
+	MeterReview               meterReview
+	Payment                   payment
+	PaymentAllocation         paymentAllocation
 	PermissionGroup           permissionGroup
 	PermissionGroupPermission permissionGroupPermission
 	RentBill                  rentBill
@@ -49,6 +63,8 @@ type Query struct {
 	Room                      room
 	RoomMeterItem             roomMeterItem
 	RoomType                  roomType
+	Tenant                    tenant
+	TenantTerm                tenantTerm
 	Unit                      unit
 	UnitAccountRole           unitAccountRole
 	UnitMeterItem             unitMeterItem
@@ -62,8 +78,14 @@ func (q *Query) clone(db *gorm.DB) *Query {
 	return &Query{
 		db:                        db,
 		Account:                   q.Account.clone(db),
+		BillItem:                  q.BillItem.clone(db),
+		BillingOperation:          q.BillingOperation.clone(db),
+		CheckoutSettlement:        q.CheckoutSettlement.clone(db),
 		MeterItem:                 q.MeterItem.clone(db),
 		MeterReading:              q.MeterReading.clone(db),
+		MeterReview:               q.MeterReview.clone(db),
+		Payment:                   q.Payment.clone(db),
+		PaymentAllocation:         q.PaymentAllocation.clone(db),
 		PermissionGroup:           q.PermissionGroup.clone(db),
 		PermissionGroupPermission: q.PermissionGroupPermission.clone(db),
 		RentBill:                  q.RentBill.clone(db),
@@ -72,6 +94,8 @@ func (q *Query) clone(db *gorm.DB) *Query {
 		Room:                      q.Room.clone(db),
 		RoomMeterItem:             q.RoomMeterItem.clone(db),
 		RoomType:                  q.RoomType.clone(db),
+		Tenant:                    q.Tenant.clone(db),
+		TenantTerm:                q.TenantTerm.clone(db),
 		Unit:                      q.Unit.clone(db),
 		UnitAccountRole:           q.UnitAccountRole.clone(db),
 		UnitMeterItem:             q.UnitMeterItem.clone(db),
@@ -90,8 +114,14 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 	return &Query{
 		db:                        db,
 		Account:                   q.Account.replaceDB(db),
+		BillItem:                  q.BillItem.replaceDB(db),
+		BillingOperation:          q.BillingOperation.replaceDB(db),
+		CheckoutSettlement:        q.CheckoutSettlement.replaceDB(db),
 		MeterItem:                 q.MeterItem.replaceDB(db),
 		MeterReading:              q.MeterReading.replaceDB(db),
+		MeterReview:               q.MeterReview.replaceDB(db),
+		Payment:                   q.Payment.replaceDB(db),
+		PaymentAllocation:         q.PaymentAllocation.replaceDB(db),
 		PermissionGroup:           q.PermissionGroup.replaceDB(db),
 		PermissionGroupPermission: q.PermissionGroupPermission.replaceDB(db),
 		RentBill:                  q.RentBill.replaceDB(db),
@@ -100,6 +130,8 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 		Room:                      q.Room.replaceDB(db),
 		RoomMeterItem:             q.RoomMeterItem.replaceDB(db),
 		RoomType:                  q.RoomType.replaceDB(db),
+		Tenant:                    q.Tenant.replaceDB(db),
+		TenantTerm:                q.TenantTerm.replaceDB(db),
 		Unit:                      q.Unit.replaceDB(db),
 		UnitAccountRole:           q.UnitAccountRole.replaceDB(db),
 		UnitMeterItem:             q.UnitMeterItem.replaceDB(db),
@@ -108,8 +140,14 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 
 type queryCtx struct {
 	Account                   IAccountDo
+	BillItem                  IBillItemDo
+	BillingOperation          IBillingOperationDo
+	CheckoutSettlement        ICheckoutSettlementDo
 	MeterItem                 IMeterItemDo
 	MeterReading              IMeterReadingDo
+	MeterReview               IMeterReviewDo
+	Payment                   IPaymentDo
+	PaymentAllocation         IPaymentAllocationDo
 	PermissionGroup           IPermissionGroupDo
 	PermissionGroupPermission IPermissionGroupPermissionDo
 	RentBill                  IRentBillDo
@@ -118,6 +156,8 @@ type queryCtx struct {
 	Room                      IRoomDo
 	RoomMeterItem             IRoomMeterItemDo
 	RoomType                  IRoomTypeDo
+	Tenant                    ITenantDo
+	TenantTerm                ITenantTermDo
 	Unit                      IUnitDo
 	UnitAccountRole           IUnitAccountRoleDo
 	UnitMeterItem             IUnitMeterItemDo
@@ -126,8 +166,14 @@ type queryCtx struct {
 func (q *Query) WithContext(ctx context.Context) *queryCtx {
 	return &queryCtx{
 		Account:                   q.Account.WithContext(ctx),
+		BillItem:                  q.BillItem.WithContext(ctx),
+		BillingOperation:          q.BillingOperation.WithContext(ctx),
+		CheckoutSettlement:        q.CheckoutSettlement.WithContext(ctx),
 		MeterItem:                 q.MeterItem.WithContext(ctx),
 		MeterReading:              q.MeterReading.WithContext(ctx),
+		MeterReview:               q.MeterReview.WithContext(ctx),
+		Payment:                   q.Payment.WithContext(ctx),
+		PaymentAllocation:         q.PaymentAllocation.WithContext(ctx),
 		PermissionGroup:           q.PermissionGroup.WithContext(ctx),
 		PermissionGroupPermission: q.PermissionGroupPermission.WithContext(ctx),
 		RentBill:                  q.RentBill.WithContext(ctx),
@@ -136,6 +182,8 @@ func (q *Query) WithContext(ctx context.Context) *queryCtx {
 		Room:                      q.Room.WithContext(ctx),
 		RoomMeterItem:             q.RoomMeterItem.WithContext(ctx),
 		RoomType:                  q.RoomType.WithContext(ctx),
+		Tenant:                    q.Tenant.WithContext(ctx),
+		TenantTerm:                q.TenantTerm.WithContext(ctx),
 		Unit:                      q.Unit.WithContext(ctx),
 		UnitAccountRole:           q.UnitAccountRole.WithContext(ctx),
 		UnitMeterItem:             q.UnitMeterItem.WithContext(ctx),

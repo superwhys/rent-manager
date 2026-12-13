@@ -184,6 +184,7 @@ func (r *fakeRoomServiceRoomRepo) Count(
 func (r *fakeRoomServiceRoomRepo) Update(
 	ctx context.Context,
 	accountID string,
+	originalUnitID int,
 	room *domainroom.Room,
 ) (*domainroom.Room, error) {
 	if r.byID == nil || r.byID[room.ID] == nil {
@@ -194,7 +195,11 @@ func (r *fakeRoomServiceRoomRepo) Update(
 	return cloneRoom(updated), nil
 }
 
-func (r *fakeRoomServiceRoomRepo) Delete(ctx context.Context, accountID string, id int) error {
+func (r *fakeRoomServiceRoomRepo) Delete(
+	ctx context.Context,
+	accountID string,
+	unitID, id int,
+) error {
 	delete(r.byID, id)
 	return nil
 }

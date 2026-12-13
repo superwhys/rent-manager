@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { resolveObjectURL } from 'node:buffer'
 import { readFile } from 'node:fs/promises'
 import { afterEach, beforeEach, test } from 'node:test'
 import ts from 'typescript'
@@ -13,7 +14,7 @@ const { outputText } = ts.transpileModule(script.content, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 })
 const selectedUnitId = Vue.ref(1)
-const pngUrl = 'data:image/png;base64,YmlsbA=='
+const png = new Blob(['bill'], { type: 'image/png' })
 let renderPng
 let getBillDetail
 let fontsReady
@@ -45,11 +46,16 @@ const imports = {
   'element-plus': {
     ElMessage: {
       success() {},
-      error(message) { messages.push(message) },
+      warning(message) {
+        messages.push(message)
+      },
+      error(message) {
+        messages.push(message)
+      },
     },
   },
   '@/api/bills': {
-    listUnitBills: async () => [],
+    listUnitBills: async () => ({ bills: [], total: 0 }),
     listRoomBills: async () => [],
     getBill: (id) => getBillDetail(id),
   },
@@ -57,7 +63,7 @@ const imports = {
   '@/stores/units': { useUnits: () => ({ selectedUnitId }) },
   '@/utils/format': format,
   'html-to-image': {
-    toPng(node, options) {
+    toBlob(node, options) {
       pngCalls.push({ node, options })
       return renderPng(node, options)
     },
@@ -74,9 +80,16 @@ new Function('require', 'module', 'exports', outputText)(
 )
 const component = { ...componentModule.exports.default, render: () => null }
 const renderer = Vue.createRenderer({
-  insert() {}, remove() {}, createElement: () => ({}), createText: () => ({}),
-  createComment: () => ({}), setText() {}, setElementText() {}, parentNode: () => null,
-  nextSibling: () => null, patchProp() {},
+  insert() {},
+  remove() {},
+  createElement: () => ({}),
+  createText: () => ({}),
+  createComment: () => ({}),
+  setText() {},
+  setElementText() {},
+  parentNode: () => null,
+  nextSibling: () => null,
+  patchProp() {},
 })
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
 let container
@@ -88,16 +101,22 @@ beforeEach(() => {
   downloads = []
   links = []
   messages = []
-  renderPng = async () => pngUrl
+  renderPng = async () => png
   getBillDetail = async (id) => bill(id)
   fontsReady = Promise.resolve()
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     writable: true,
     value: {
-      fonts: { get ready() { return fontsReady } },
+      fonts: {
+        get ready() {
+          return fontsReady
+        },
+      },
       body: {
-        appendChild(link) { link.attached = true },
+        appendChild(link) {
+          link.attached = true
+        },
       },
       createElement(tag) {
         assert.equal(tag, 'a')
@@ -109,7 +128,9 @@ beforeEach(() => {
             assert.equal(this.attached, true)
             downloads.push({ filename: this.download, href: this.href })
           },
-          remove() { this.attached = false },
+          remove() {
+            this.attached = false
+          },
         }
         links.push(link)
         return link
@@ -130,7 +151,9 @@ afterEach(() => {
 
 function deferred() {
   let resolve
-  const promise = new Promise((done) => { resolve = done })
+  const promise = new Promise((done) => {
+    resolve = done
+  })
   return { promise, resolve }
 }
 
@@ -161,7 +184,9 @@ test('详情未加载、正在加载或加载失败时禁止导出', async () =>
   response.resolve(bill())
   await loading
 
-  getBillDetail = async () => { throw new Error('无法加载账单') }
+  getBillDetail = async () => {
+    throw new Error('无法加载账单')
+  }
   await state.showDetail(bill())
   assert.equal(state.detailLoaded, true)
   assert.equal(state.detailError, '无法加载账单')
@@ -185,7 +210,7 @@ test('正常导出 PNG，以完整正文尺寸生成并下载账单文件', asyn
     width: 620,
     height: 3200,
   })
-  assert.deepEqual(downloads, [{ filename: '账单-2026-10-302-17.png', href: pngUrl }])
+  assert.deepEqual(downloads, [{ filename: '账单-2026-10-302-17.png', href: state.exported.url }])
   assert.equal(links[0].attached, false)
   assert.equal(state.exporting, false)
   assert.deepEqual(messages, [])
@@ -197,10 +222,12 @@ test('导出文件名替换房间号中的非法字符并去除首尾空格', as
   state.rooms = [{ id: 3, room_no: roomNo }]
   assert.equal(state.detailRoomName, roomNo)
   await state.exportDetailImage()
-  assert.deepEqual(downloads, [{
-    filename: '账单-2026-10-3____________02-17.png',
-    href: pngUrl,
-  }])
+  assert.deepEqual(downloads, [
+    {
+      filename: '账单-2026-10-3____________02-17.png',
+      href: state.exported.url,
+    },
+  ])
 })
 
 test('找不到房间名称时，标题和导出文件名使用房间 ID', async () => {
@@ -208,7 +235,9 @@ test('找不到房间名称时，标题和导出文件名使用房间 ID', async
   state.rooms = [{ id: 4, room_no: '402' }]
   assert.equal(state.detailRoomName, '房间 #3')
   await state.exportDetailImage()
-  assert.deepEqual(downloads, [{ filename: '账单-2026-10-房间 #3-17.png', href: pngUrl }])
+  assert.deepEqual(downloads, [
+    { filename: '账单-2026-10-房间 #3-17.png', href: state.exported.url },
+  ])
 })
 
 test('图片生成期间重复点击只触发一次生成和下载', async () => {
@@ -220,7 +249,7 @@ test('图片生成期间重复点击只触发一次生成和下载', async () =>
   await state.exportDetailImage()
   await flush()
   assert.equal(pngCalls.length, 1)
-  image.resolve(pngUrl)
+  image.resolve(png)
   await firstExport
   assert.equal(downloads.length, 1)
   assert.equal(state.exporting, false)
@@ -247,7 +276,7 @@ test('图片生成期间关闭详情，取消下载', async () => {
   const exporting = state.exportDetailImage()
   await flush()
   state.detailOpen = false
-  image.resolve(pngUrl)
+  image.resolve(png)
   await exporting
   assert.deepEqual(downloads, [])
   assert.deepEqual(messages, [])
@@ -261,7 +290,7 @@ test('图片生成期间重新加载同一账单，取消旧详情的下载', as
   const exporting = state.exportDetailImage()
   await flush()
   await state.showDetail(bill())
-  image.resolve(pngUrl)
+  image.resolve(png)
   await exporting
   assert.deepEqual(downloads, [])
   assert.equal(state.exporting, false)
@@ -275,7 +304,7 @@ test('图片生成期间切换物业，取消旧详情的下载', async () => {
   await flush()
   selectedUnitId.value = 2
   await Vue.nextTick()
-  image.resolve(pngUrl)
+  image.resolve(png)
   await exporting
   assert.equal(state.detailOpen, false)
   assert.deepEqual(downloads, [])
@@ -284,13 +313,15 @@ test('图片生成期间切换物业，取消旧详情的下载', async () => {
 
 test('生成失败后显示错误并解除锁定，允许重试下载', async () => {
   await readyDetail()
-  renderPng = async () => { throw new Error('无法生成图片') }
+  renderPng = async () => {
+    throw new Error('无法生成图片')
+  }
   await state.exportDetailImage()
   assert.equal(state.exporting, false)
   assert.deepEqual(downloads, [])
   assert.deepEqual(messages, ['图片导出失败，请重试'])
 
-  renderPng = async () => pngUrl
+  renderPng = async () => png
   await state.exportDetailImage()
   assert.equal(pngCalls.length, 2)
   assert.equal(downloads.length, 1)
@@ -299,9 +330,66 @@ test('生成失败后显示错误并解除锁定，允许重试下载', async ()
 
 test('图片库返回非 PNG 数据时禁止下载并允许重试', async () => {
   await readyDetail()
-  renderPng = async () => 'data:,'
+  renderPng = async () => new Blob(['invalid'], { type: 'text/plain' })
   await state.exportDetailImage()
   assert.deepEqual(downloads, [])
   assert.deepEqual(messages, ['图片导出失败，请重试'])
   assert.equal(state.exporting, false)
+})
+
+test('导出前重新核验账单权限，撤权后不再导出已打开的详情', async () => {
+  await readyDetail()
+  getBillDetail = async () => {
+    throw new Error('无权访问')
+  }
+  await state.exportDetailImage()
+  assert.equal(state.detailError, '无权访问')
+  assert.equal(state.canExportDetail, false)
+  assert.equal(state.exporting, false)
+  assert.equal(pngCalls.length, 0)
+  assert.deepEqual(downloads, [])
+})
+
+test('导出采用重新核验后最新的账单金额', async () => {
+  await readyDetail()
+  getBillDetail = async (id) => ({ ...bill(id), total_amount: 254417 })
+  await state.exportDetailImage()
+  assert.equal(state.detail.total_amount, 254417)
+  assert.equal(downloads.length, 1)
+})
+
+test('房间更名后仍使用出账房号，图片可在浏览器保存', async () => {
+  getBillDetail = async (id) => ({ ...bill(id), room_no: '301' })
+  await readyDetail()
+  state.rooms = [{ id: 3, room_no: '已改为A栋302' }]
+  assert.equal(state.detailRoomName, '301')
+  await state.exportDetailImage()
+  const url = state.exported.url
+  assert.match(url, /^blob:/)
+  assert.equal(resolveObjectURL(url).type, 'image/png')
+  assert.equal(state.exported.name, '账单-2026-10-301-17.png')
+  state.exported = undefined
+  assert.equal(resolveObjectURL(url), undefined)
+  assert.equal(downloads[0].filename, '账单-2026-10-301-17.png')
+})
+
+test('已取消账单或待核对读数不能继续导出', async () => {
+  for (const override of [{ status: 'CANCELLED' }, { review_required: true }]) {
+    getBillDetail = async (id) => ({ ...bill(id), ...override })
+    await state.showDetail(bill())
+    state.detailContent = Vue.markRaw({ scrollWidth: 620, scrollHeight: 3200 })
+    assert.equal(state.canExportDetail, false)
+    await state.exportDetailImage()
+  }
+  assert.equal(downloads.length, 0)
+})
+
+test('导出前账单版本变化时更新详情并拦截过期图片', async () => {
+  await readyDetail()
+  getBillDetail = async (id) => ({ ...bill(id), version: 2, total_amount: 115000 })
+  await state.exportDetailImage()
+  assert.equal(state.detail.total_amount, 115000)
+  assert.equal(downloads.length, 0)
+  assert.equal(pngCalls.length, 0)
+  assert.match(messages[0], /账单有更新/)
 })

@@ -47,6 +47,18 @@ func NewService(
 	}
 }
 
+func (s *Service) GetAccess(ctx context.Context) (*AccessResponse, error) {
+	accountID, err := appcore.AccountIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	grants, err := s.repo.GrantedPermissions(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	return &AccessResponse{IsAdmin: s.adminConfig.IsSuperAdmin(accountID), Grants: grants}, nil
+}
+
 // CreateRoles 批量创建当前账号下的角色。
 func (s *Service) CreateRoles(
 	ctx context.Context,
@@ -68,6 +80,7 @@ func (s *Service) CreateRoles(
 			return nil, err
 		}
 
+		role.PermissionGroupIDs = normalizeIDs(item.PermissionGroupIDs)
 		roles = append(roles, role)
 	}
 
@@ -134,6 +147,11 @@ func (s *Service) UpdateRole(
 		return nil, err
 	}
 
+	// 省略时只改角色属性，显式 [] 则清空权限组。
+	role.PermissionGroupIDs = nil
+	if cmd.PermissionGroupIDs != nil {
+		role.PermissionGroupIDs = append([]int{}, normalizeIDs(cmd.PermissionGroupIDs)...)
+	}
 	updated, err := s.repo.UpdateRole(ctx, role)
 	if err != nil {
 		return nil, err
@@ -292,6 +310,9 @@ func (s *Service) GrantUnitRoles(
 			return nil, domainrbac.ErrUnitNotInAccount
 		}
 		return nil, err
+	}
+	if accountID == cmd.AccountID {
+		return nil, domainrbac.ErrCannotGrantToOwner
 	}
 	if _, err := s.accounts.GetByID(ctx, cmd.AccountID); err != nil {
 		if errors.Is(err, authkit.ErrNotFound) {

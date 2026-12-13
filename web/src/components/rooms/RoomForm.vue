@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
+import { createRoomType } from '@/api/roomTypes'
 import type { FormInstance, FormRules } from 'element-plus'
+import { errorMessage } from '@/utils/format'
 import type { Room, RoomUpdateInput } from '@/types/rooms'
 import type { RoomType } from '@/types/roomTypes'
 import type { Unit, UnitMeterItem } from '@/types/units'
-import { formatMoney } from '@/utils/format'
+import MeterItemPicker from '@/components/common/MeterItemPicker.vue'
 
 const props = defineProps<{
   initial?: Room
@@ -15,7 +17,36 @@ const props = defineProps<{
   saving: boolean
   error: string
 }>()
-const emit = defineEmits<{ submit: [value: RoomUpdateInput]; cancel: [] }>()
+const emit = defineEmits<{
+  submit: [value: RoomUpdateInput]
+  cancel: []
+  newType: [type: RoomType]
+}>()
+const newType = ref('')
+const addingType = ref(false)
+const showTypeField = ref(false)
+
+async function addType() {
+  const name = newType.value.trim()
+  if (addingType.value || !name) return
+  if ([...name].length > 12) {
+    validationError.value = '房型名称最多 12 个字符'
+    return
+  }
+  addingType.value = true
+  validationError.value = ''
+  try {
+    const type = await createRoomType(name)
+    emit('newType', type)
+    draft.room_type_id = type.id
+    newType.value = ''
+    showTypeField.value = false
+  } catch (cause) {
+    validationError.value = errorMessage(cause)
+  } finally {
+    addingType.value = false
+  }
+}
 const form = ref<FormInstance>()
 const validationError = ref('')
 const draft = reactive({
@@ -25,16 +56,16 @@ const draft = reactive({
   size: props.initial?.size ?? undefined,
   unit_id: props.initial?.unit_id ?? props.unit.id,
   room_type_id: props.initial?.room_type_id ?? undefined,
-  is_active: props.initial?.is_active ?? true,
   meter_item_ids:
     props.initial?.meter_items.map((item) => item.id) ??
     props.unit.default_meter_items?.map((item) => item.id) ??
     [],
 })
 const availableUnits = computed(() =>
-  props.units.filter((unit) =>
-    unit.id === props.unit.id ||
-    (props.unit.account_id && unit.account_id === props.unit.account_id),
+  props.units.filter(
+    (unit) =>
+      unit.id === props.unit.id ||
+      (props.unit.account_id && unit.account_id === props.unit.account_id),
   ),
 )
 const meterOptions = computed(() => {
@@ -44,10 +75,7 @@ const meterOptions = computed(() => {
   return [...items.values()]
 })
 const roomTypeOptions = computed(() => {
-  if (
-    !props.initial ||
-    props.roomTypes.some((type) => type.id === props.initial?.room_type_id)
-  )
+  if (!props.initial || props.roomTypes.some((type) => type.id === props.initial?.room_type_id))
     return props.roomTypes
   return [
     ...props.roomTypes,
@@ -138,7 +166,6 @@ async function submit() {
     price,
     unit_id: draft.unit_id,
     room_type_id: draft.room_type_id,
-    is_active: draft.is_active,
     meter_item_ids: [...new Set(meterIDs)],
   })
 }
@@ -153,10 +180,14 @@ async function submit() {
     @submit.prevent="submit"
   >
     <el-form-item v-if="initial" label="所属楼栋">
-      <el-select v-model="draft.unit_id">
+      <el-select v-model="draft.unit_id" :disabled="initial.has_tenant">
         <el-option
           v-for="item in availableUnits"
           :key="item.id"
+          :disabled="
+            !initial &&
+            unit.default_meter_items?.some((defaultItem) => defaultItem.id === item.id)
+          "
           :value="item.id"
           :label="item.name"
         />
@@ -177,6 +208,7 @@ async function submit() {
       <el-form-item label="月租金（元）" prop="rentYuan">
         <el-input-number
           v-model="draft.rentYuan"
+          :disabled="initial?.has_tenant"
           :min="initial ? 0 : 0.01"
           :precision="2"
           :step="0.01"
@@ -193,10 +225,7 @@ async function submit() {
       </el-form-item>
     </div>
     <el-form-item label="房型" prop="room_type_id">
-      <el-select
-        v-model="draft.room_type_id"
-        placeholder="选择房型"
-      >
+      <el-select v-model="draft.room_type_id" placeholder="选择房型">
         <el-option
           v-for="type in roomTypeOptions"
           :key="type.id"
@@ -204,37 +233,39 @@ async function submit() {
           :label="type.name"
         />
       </el-select>
-      <p v-if="unit.is_owner && roomTypes.length === 0" class="muted form-hint">
-        请先在“设置 → 房型配置”中添加房型。
-      </p>
-      <p v-if="!unit.is_owner" class="muted form-hint">
-        房型和收费项目由楼栋所有者维护；查看选项需要相应的查看权限。
-      </p>
-    </el-form-item>
-    <el-form-item v-if="initial" label="出租状态">
-      <el-radio-group v-model="draft.is_active">
-        <el-radio-button :value="true">空置</el-radio-button>
-        <el-radio-button :value="false">已出租</el-radio-button>
-      </el-radio-group>
-    </el-form-item>
-    <el-form-item label="收费项目">
-      <el-select
-        v-model="draft.meter_item_ids"
-        multiple
-        clearable
-        placeholder="选择房间收费项目"
-      >
-        <el-option
-          v-for="item in meterOptions"
-          :key="item.id"
-          :value="item.id"
-          :label="item.calc_type === 'FIXED'
-            ? `${item.code} · 固定 ${formatMoney(item.unit_price)}/月`
-            : `${item.code} · ${item.unit}`"
+      <div v-if="unit.is_owner && (!roomTypes.length || showTypeField)" class="inline-type">
+        <el-input
+          v-model="newType"
+          placeholder="房型名，最多 12 个字符"
+          aria-label="新房型名称"
+          @keydown.enter.prevent="addType"
         />
-      </el-select>
+        <el-button :loading="addingType" :disabled="!newType.trim()" @click="addType"
+          >添加房型</el-button
+        >
+      </div>
+      <button
+        v-else-if="unit.is_owner"
+        type="button"
+        class="text-link form-hint"
+        @click="showTypeField = true"
+      >
+        添加新房型
+      </button>
+      <p v-if="!unit.is_owner" class="muted form-hint">房型和收费项由房东维护。</p>
+    </el-form-item>
+    <p v-if="initial?.has_tenant" class="hint lease-note">
+      在租期间，请从租约调整租金或办理退租。修改房间收费项目不影响已签租约。
+    </p>
+    <el-form-item label="收费项目">
+      <MeterItemPicker
+        v-model="draft.meter_item_ids"
+        :items="meterOptions"
+        :locked="initial ? undefined : unit.default_meter_items"
+        :owner="unit.is_owner"
+      />
       <p v-if="!initial" class="muted form-hint">
-        新房间初始为空置，楼栋的默认收费项目会自动加入。
+        新房间初始为空置。房源默认项会自动加入，保存后可以单独调整。
       </p>
       <p class="muted form-hint">固定计费项无需抄表，每月生成账单时自动计入。</p>
     </el-form-item>
@@ -247,14 +278,25 @@ async function submit() {
     />
     <div class="form-actions">
       <el-button :disabled="saving" @click="emit('cancel')">取消</el-button>
-      <el-button type="primary" native-type="submit" :loading="saving"
-        >保存房间</el-button
-      >
+      <el-button type="primary" native-type="submit" :loading="saving">保存房间</el-button>
     </div>
   </el-form>
 </template>
 
 <style scoped>
+.inline-type {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+}
+.lease-note {
+  margin-bottom: 1rem;
+}
+.form-grid {
+  row-gap: 0.25rem;
+}
 .el-input-number {
   width: 100%;
 }

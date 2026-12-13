@@ -9,6 +9,7 @@
 package main
 
 import (
+	"context"
 	"time"
 
 	"github.com/miebyte/authkit"
@@ -23,13 +24,13 @@ import (
 	"github.com/superwhys/rent-manager/config"
 	appadmin "github.com/superwhys/rent-manager/internal/app/admin"
 	appauth "github.com/superwhys/rent-manager/internal/app/auth"
+	"github.com/superwhys/rent-manager/internal/app/billing"
 	apphome "github.com/superwhys/rent-manager/internal/app/home"
 	appmeteritem "github.com/superwhys/rent-manager/internal/app/meteritem"
-	appmeterreading "github.com/superwhys/rent-manager/internal/app/meterreading"
 	apprbac "github.com/superwhys/rent-manager/internal/app/rbac"
-	apprentbill "github.com/superwhys/rent-manager/internal/app/rentbill"
 	approom "github.com/superwhys/rent-manager/internal/app/room"
 	approomtype "github.com/superwhys/rent-manager/internal/app/roomtype"
+	apptenant "github.com/superwhys/rent-manager/internal/app/tenant"
 	appunit "github.com/superwhys/rent-manager/internal/app/unit"
 	"github.com/superwhys/rent-manager/internal/infra/emailcode"
 	"github.com/superwhys/rent-manager/internal/infra/persistence/models"
@@ -71,8 +72,10 @@ func main() {
 	defer sqlDB.Close()
 
 	logging.PanicError(mysql.EnsureBuiltinPermissionSchema(client))
+	logging.PanicError(mysql.EnsureBillingSchema(client))
 	logging.PanicError(client.AutoMigrate(authmysql.Models()...))
 	logging.PanicError(client.AutoMigrate(models.AllModels()...))
+	logging.PanicError(mysql.EnsureBuiltinGroups(context.Background(), client))
 
 	httpLimiter, err := ratelimit.NewRedisLimiter(10, time.Second*10, redisClient, "rent_manager")
 	logging.PanicError(err)
@@ -86,35 +89,35 @@ func main() {
 		codeSender, err = emailcode.NewSender(authConfig.SMTP)
 		logging.PanicError(err)
 	}
-	authService, err := appauth.NewService(authStore, mysql.NewAccountProfileRepository(client), codeSender, authkit.Config{
-		SessionTTL: authConfig.SessionTTL,
-	})
+	authService, err := appauth.NewService(
+		authStore,
+		mysql.NewAccountProfileRepository(client),
+		codeSender,
+		authkit.Config{
+			SessionTTL: authConfig.SessionTTL,
+		},
+	)
 	logging.PanicError(err)
 	rbacService := apprbac.NewService(repos.RBAC, authStore.Accounts(), repos.Unit, adminConfig)
 	adminServices := &appadmin.Services{
-		Home: apphome.NewService(
-			repos.Unit,
+		Home: apphome.NewService(repos.Unit, repos.Room, repos.Books, repos.RBAC),
+		RBAC: rbacService,
+		Tenant: apptenant.NewService(
+			repos.Tenant,
 			repos.Room,
-			repos.RentBill,
-			repos.MeterReading,
+			repos.Unit,
 			repos.RBAC,
+			repos.Books,
 		),
-		RBAC:      rbacService,
 		Unit:      appunit.NewService(repos.Unit, repos.Room, repos.RentBill, repos.RBAC),
 		Room:      approom.NewService(repos.Room, repos.Unit, repos.RBAC),
 		RoomType:  approomtype.NewService(repos.RoomType, repos.Unit, repos.RBAC),
 		MeterItem: appmeteritem.NewService(repos.MeterItem, repos.Unit, repos.RBAC),
-		MeterReading: appmeterreading.NewService(
-			repos.MeterReading,
-			repos.Room,
-			repos.Unit,
-			repos.RBAC,
-		),
-		RentBill: apprentbill.NewService(
+		Billing: billing.NewService(
+			repos.Books,
 			repos.RentBill,
 			repos.Room,
 			repos.Unit,
-			repos.MeterReading,
 			repos.RBAC,
 		),
 	}

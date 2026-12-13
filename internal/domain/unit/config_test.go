@@ -87,7 +87,6 @@ func TestParseUnitConfigJSONRejectsInvalidValue(t *testing.T) {
 		"",
 		`null`,
 		`[]`,
-		`{}`,
 		`{"meter_reading_day":0}`,
 		`{"meter_reading_day":32}`,
 		`{"meter_reading_day":"1"}`,
@@ -99,6 +98,12 @@ func TestParseUnitConfigJSONRejectsInvalidValue(t *testing.T) {
 				t.Fatalf("ParseUnitConfigJSON(%q) error = nil, want error", value)
 			}
 		})
+	}
+}
+
+func TestAcceptUnitWithoutReadingDay(t *testing.T) {
+	if _, err := ParseUnitConfigJSON("{}"); err != nil {
+		t.Fatal(err)
 	}
 }
 

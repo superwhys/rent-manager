@@ -1,20 +1,21 @@
 <script setup lang="ts">
 import type { RentBill } from '@/types/bills'
+import { billStatus } from '@/utils/billing'
 import { formatMoney } from '@/utils/format'
 
 defineProps<{
   bills: RentBill[]
   roomNames: Map<number, string>
   disabled: boolean
+  collect: boolean
+  manage: boolean
 }>()
 
 defineEmits<{
   paid: [bill: RentBill]
-  cancel: [bill: RentBill]
+  account: [bill: RentBill]
   detail: [bill: RentBill]
 }>()
-
-const statusLabels = { UNPAID: '待收款', PAID: '已收款', CANCELLED: '已取消' }
 </script>
 
 <template>
@@ -29,28 +30,41 @@ const statusLabels = { UNPAID: '待收款', PAID: '已收款', CANCELLED: '已�
     <article v-for="bill in bills" :key="bill.id" class="bill-row">
       <div class="bill-room">
         <button class="bill-detail" type="button" @click="$emit('detail', bill)">
-          {{ roomNames.get(bill.room_id) ?? `房间 #${bill.room_id}` }}
+          {{ bill.room_no ?? roomNames.get(bill.room_id) ?? `房间 #${bill.room_id}` }}
         </button>
-        <span class="muted">{{ bill.period_month }} · 账单 #{{ bill.id }}</span>
+        <span class="muted">{{ bill.scheduled_date }} · #{{ bill.id }}</span>
+        <small class="muted">租约 #{{ bill.tenant_id }}</small>
       </div>
       <div class="bill-breakdown">
-        <span>租金 {{ formatMoney(bill.base_rent) }}</span>
-        <span class="muted">抄表 {{ formatMoney(bill.meter_fee) }}</span>
-        <span class="muted">固定费用 {{ formatMoney(bill.fixed_fee) }}</span>
+        <span v-if="bill.base_rent">租金 {{ formatMoney(bill.base_rent) }}</span>
+        <span v-if="bill.meter_fee" class="muted">水电 {{ formatMoney(bill.meter_fee) }}</span>
+        <span v-if="bill.fixed_fee" class="muted">固定费用 {{ formatMoney(bill.fixed_fee) }}</span>
       </div>
-      <strong class="bill-amount">{{ formatMoney(bill.total_amount) }}</strong>
+      <div class="bill-amount">
+        <strong>{{ formatMoney(bill.total_amount) }}</strong>
+        <small v-if="bill.balance">待收 {{ formatMoney(bill.balance) }}</small>
+        <small v-if="bill.credit">待退 {{ formatMoney(bill.credit) }}</small>
+        <small v-if="bill.days_overdue" class="form-error">逾期 {{ bill.days_overdue }} 天</small>
+        <small v-else-if="bill.balance && !bill.notified_date">待通知</small>
+      </div>
       <span class="bill-status" :class="bill.status.toLowerCase()">
-        {{ statusLabels[bill.status] }}
+        {{ billStatus(bill) }}
       </span>
       <div class="bill-actions">
-        <template v-if="bill.status === 'UNPAID'">
-          <el-button :disabled="disabled" size="small" @click="$emit('paid', bill)">
+        <template v-if="collect && bill.status === 'UNPAID'">
+          <el-button
+            :disabled="disabled"
+            size="small"
+            type="primary"
+            plain
+            @click="$emit('paid', bill)"
+          >
             登记收款
           </el-button>
-          <el-button :disabled="disabled" size="small" text @click="$emit('cancel', bill)">
-            取消
-          </el-button>
         </template>
+        <el-button :disabled="disabled" size="small" text @click="$emit('account', bill)">{{
+          manage ? '管理' : '流水'
+        }}</el-button>
         <el-button size="small" text @click="$emit('detail', bill)">查看详情</el-button>
       </div>
     </article>
@@ -61,95 +75,86 @@ const statusLabels = { UNPAID: '待收款', PAID: '已收款', CANCELLED: '已�
 .bill-heading,
 .bill-row {
   display: grid;
-  grid-template-columns: 1.3fr 1.2fr 1fr 0.8fr 1.5fr;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr) minmax(0, 1fr) 4.7rem 15.8rem;
   align-items: center;
+  gap: 0.75rem;
 }
-
 .bill-heading {
-  padding: 0.75rem 1.25rem;
-  color: var(--text-secondary, #667085);
-  font-size: 0.75rem;
+  padding: 0.8rem 1.35rem;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 530;
 }
-
 .bill-row {
-  min-height: 6rem;
-  padding: 1.25rem;
-  border-top: 1px solid var(--border, #edf0f3);
+  padding: 1.12rem 1.35rem;
+  border-top: 1px solid var(--hairline);
 }
-
 .bill-room,
 .bill-breakdown {
-  display: flex;
+  display: grid;
   min-width: 0;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.25rem;
-  font-size: 0.8125rem;
-}
-
-.bill-detail {
-  max-width: 100%;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 0.9375rem;
-  font-weight: 650;
-  text-align: left;
+  gap: 0.15rem;
+  font-size: 0.81rem;
   overflow-wrap: anywhere;
-  cursor: pointer;
 }
-
+.bill-detail {
+  font-size: 1.08rem;
+  font-weight: 620;
+  text-align: left;
+  width: fit-content;
+  overflow-wrap: anywhere;
+}
+.bill-detail:hover {
+  color: var(--accent);
+}
 .bill-amount {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.025em;
   overflow-wrap: anywhere;
 }
-
+.bill-amount small {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.78rem;
+}
 .bill-status {
   width: fit-content;
-  padding: 0.3rem 0.65rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
+  padding: 0.26rem 0.65rem;
+  border-radius: 2rem;
+  font-size: 0.78rem;
   white-space: nowrap;
 }
-
 .unpaid {
-  color: #936225;
-  background: #fff3df;
+  color: var(--orange);
+  background: var(--orange-soft);
 }
 .paid {
-  color: #28705b;
-  background: #e9f5ef;
+  color: var(--green);
+  background: var(--green-soft);
 }
 .cancelled {
-  color: #67717c;
-  background: #f0f2f5;
+  color: var(--text-secondary);
+  background: var(--surface-muted);
 }
-
 .bill-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
-  gap: 0.25rem;
-}
-
-.bill-actions :deep(.el-button + .el-button) {
-  margin-left: 0;
+  gap: 0.5rem;
 }
 .align-end {
   text-align: right;
 }
-
-@media (max-width: 1100px) {
+@media (max-width: 1150px) {
   .bill-heading {
     display: none;
   }
   .bill-row {
-    grid-template-columns: 1fr auto;
-    gap: 0.875rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.7rem;
+    padding: 1rem;
   }
   .bill-breakdown {
     grid-column: 1;
@@ -166,7 +171,10 @@ const statusLabels = { UNPAID: '待收款', PAID: '已收款', CANCELLED: '已�
     justify-self: end;
   }
   .bill-actions {
-    grid-column: 1 / -1;
+    grid-column: 1/-1;
+  }
+  .bill-actions :deep(.el-button) {
+    min-height: 2.6rem;
   }
 }
 </style>

@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import AppIcon from '@/components/common/AppIcon.vue'
-
 defineProps<{
   title: string
-  description: string
+  description?: string
   restoring: boolean
   restoreError: string
   expired?: boolean
@@ -13,222 +11,173 @@ defineEmits<{ restore: [] }>()
 
 <template>
   <main class="auth-page">
-    <div class="auth-brand">
-      <span><AppIcon name="building" :size="24" /></span>
-      租序 <small>租赁管理工作台</small>
-    </div>
-    <section class="auth-card" aria-labelledby="auth-title">
-      <div class="welcome-icon"><AppIcon name="home" :size="28" /></div>
-      <p class="eyebrow">一处工作台，每一份安心</p>
-      <h1 id="auth-title">{{ title }}</h1>
-      <p class="intro">{{ description }}</p>
-      <el-alert
-        v-if="expired"
-        title="登录已失效，请重新登录。"
-        type="warning"
-        :closable="false"
-        class="auth-notice"
-      />
-      <div v-if="restoreError" class="restore-notice" role="alert">
-        <p>{{ restoreError }}</p>
-        <button type="button" :disabled="restoring" @click="$emit('restore')">
-          {{ restoring ? '正在验证…' : '重新验证当前会话' }}
-        </button>
+    <el-scrollbar height="100dvh" :tabindex="0" :aria-label="title">
+      <div class="auth-wrap">
+        <section class="auth-card" aria-labelledby="auth-title">
+          <div class="auth-brand">
+            <img src="/favicon.svg" width="40" height="40" alt="" />
+            租序 <small>房东工作台</small>
+          </div>
+          <h1 id="auth-title">{{ title }}</h1>
+          <p v-if="description" class="intro">{{ description }}</p>
+          <el-alert
+            v-if="expired"
+            title="登录已失效，请重新登录。"
+            type="warning"
+            :closable="false"
+            class="auth-notice"
+          />
+          <div v-if="restoreError" class="auth-notice" role="alert">
+            <p>{{ restoreError }}</p>
+            <button class="text-link" :disabled="restoring" @click="$emit('restore')">
+              {{ restoring ? '正在验证…' : '重新验证当前会话' }}
+            </button>
+          </div>
+          <p v-if="restoring" class="auth-notice" role="status">正在验证当前会话…</p>
+          <slot />
+        </section>
       </div>
-      <p v-if="restoring" class="restore-status" role="status">
-        正在验证当前会话…
-      </p>
-      <slot />
-      <p class="session-note">
-        <AppIcon name="shield" :size="14" /> 登录状态仅保留在当前浏览器标签页
-      </p>
-    </section>
-    <footer>租序 · 租赁管理工作台</footer>
+    </el-scrollbar>
   </main>
 </template>
 
 <style scoped>
 .auth-page {
+  background: #82bff9 url('@/assets/coast.webp') 40% 50% / cover no-repeat;
+}
+.auth-wrap {
   min-height: 100dvh;
-  padding: 2rem;
   display: flex;
-  flex-direction: column;
+  justify-content: flex-end;
   align-items: center;
-  gap: 2rem;
-  background: radial-gradient(ellipse at 50% 35%, #e8f0eb 0, #f6f8f7 65%);
+  padding: max(2rem, env(safe-area-inset-top)) clamp(2rem, 10vw, 14rem)
+    max(2rem, env(safe-area-inset-bottom)) 1.25rem;
+}
+.auth-card {
+  width: min(100%, 27.5rem);
+  background: color-mix(in srgb, var(--surface) 89%, transparent);
+  border: 1px solid rgb(255 255 255 / 56%);
+  backdrop-filter: blur(32px) saturate(150%);
+  box-shadow:
+    0 30px 80px rgb(21 56 104 / 17%),
+    0 4px 16px rgb(21 56 104 / 7%);
+  border-radius: 2rem;
+  padding: 2.4rem 2.6rem 2.1rem;
 }
 .auth-brand {
   display: flex;
   align-items: center;
-  gap: 0.7rem;
-  align-self: flex-start;
+  gap: 0.65rem;
+  font-weight: 660;
   font-size: 1.3rem;
-  font-weight: 600;
-  color: #3d6650;
-}
-.auth-brand > span {
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 0.75rem;
-  background: #287a60;
-  color: white;
-  display: grid;
-  place-items: center;
+  margin-bottom: 1.9rem;
 }
 .auth-brand small {
-  font-size: 0.65rem;
-  letter-spacing: 0.12em;
+  padding-left: 0.7rem;
+  border-left: 1px solid var(--border);
+  font-size: 0.83rem;
   font-weight: 500;
-  color: #6f8778;
-  margin-left: 0.25rem;
+  letter-spacing: 0.055em;
+  color: var(--text-secondary);
 }
-.auth-card {
-  width: 100%;
-  max-width: 29rem;
-  margin: auto;
-  padding: 2.5rem;
-  background: rgba(255, 255, 255, 0.9);
-  border: 1px solid #e3ebe5;
-  border-radius: 1.4rem;
-  box-shadow: 0 1.1rem 4.4rem #35554409;
-  backdrop-filter: blur(20px);
-}
-.welcome-icon {
-  background: #edf5f0;
-  color: #59866a;
-  width: 3.75rem;
-  height: 3.75rem;
-  border-radius: 1.1rem;
-  display: grid;
-  place-items: center;
-  margin-bottom: 1.5rem;
-}
-.eyebrow {
-  font-size: 0.75rem;
-  color: #637f6d;
-  letter-spacing: 0.08em;
+.auth-brand img {
+  box-shadow: 0 4px 10px #0670ea26;
+  border-radius: 28%;
 }
 h1 {
-  font-size: 1.85rem;
-  line-height: 1.25;
-  letter-spacing: -0.03em;
-  margin: 0.5rem 0 0.65rem;
-  font-weight: 600;
+  font-size: 1.92rem;
+  margin-bottom: 1.5rem;
 }
 .intro {
-  color: #697c70;
-  font-size: 0.82rem;
-  line-height: 1.7;
-  margin-bottom: 1.8rem;
+  margin: -0.9rem 0 1.5rem;
+  font-size: 0.89rem;
+  color: var(--text-secondary);
 }
-.auth-notice,
-.restore-notice {
+.auth-notice {
   margin-bottom: 1rem;
-}
-.restore-notice,
-.restore-status {
-  color: #687b6e;
-  font-size: 0.8rem;
-  line-height: 1.6;
-}
-.restore-notice button {
-  border: 0;
-  background: none;
-  color: var(--accent);
-  padding: 0.75rem 0;
+  font-size: 0.88rem;
 }
 .auth-card :deep(.auth-form) {
   display: grid;
-  gap: 1rem;
+  gap: 1.15rem;
 }
-.auth-card :deep(.field) {
-  margin: 0;
+.auth-card :deep(input) {
+  min-height: 3rem;
+  padding: 0.65rem 0.9rem;
+  font-size: 1rem;
+  box-shadow: 0 1px 3px #0b398505;
 }
-.auth-card :deep(.field input) {
-  width: 100%;
-  min-width: 0;
-  min-height: 3.15rem;
-}
-.auth-card :deep(.field small) {
-  color: #6d7f72;
-  font-size: 0.74rem;
-  line-height: 1.6;
-}
-.auth-card :deep(.auth-error),
-.auth-card :deep(.field .auth-error) {
-  color: var(--danger);
-  font-size: 0.8rem;
-  line-height: 1.6;
-  margin: 0;
-}
-.auth-card :deep(.field input[aria-invalid='true']) {
+.auth-card :deep(input[aria-invalid='true']) {
   border-color: var(--danger);
+}
+.auth-card :deep(.auth-error) {
+  color: var(--danger);
+  font-size: 0.83rem;
 }
 .auth-card :deep(.auth-submit) {
   width: 100%;
-  min-height: 3.15rem;
-  margin-top: 0.35rem;
-}
-.auth-card :deep(.auth-submit svg) {
-  margin-left: 0.5rem;
+  margin-top: 0.45rem;
+  min-height: 3.1rem;
+  font-size: 1rem;
+  font-weight: 600;
+  border-radius: 1rem;
 }
 .auth-card :deep(.auth-switch) {
-  color: #687b6e;
-  font-size: 0.82rem;
+  margin-top: 1.55rem;
   text-align: center;
-  margin: 1.2rem 0 0;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
 }
-.auth-card :deep(.auth-switch a) {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  margin-left: 0.4rem;
+.auth-card :deep(a) {
   color: var(--accent);
-  font-weight: 600;
+  font-weight: 540;
 }
-.auth-card :deep(.auth-switch a[aria-disabled='true']) {
-  color: #718476;
-  cursor: not-allowed;
+.auth-card :deep(a:hover) {
+  text-decoration: underline;
 }
-.session-note {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  justify-content: center;
-  margin-top: 1.3rem;
-  color: #718476;
-  font-size: 0.7rem;
-  line-height: 1.6;
+@media (max-width: 1000px) {
+  .auth-wrap {
+    padding-right: 5vw;
+  }
+  .auth-card {
+    width: min(100%, 25rem);
+    padding: 2rem;
+  }
 }
-.session-note svg {
-  flex-shrink: 0;
-}
-footer {
-  font-size: 0.75rem;
-  color: #718476;
-}
-@media (max-width: 500px) {
+@media (max-width: 720px) {
   .auth-page {
-    padding: 1.25rem;
-    gap: 1.75rem;
+    background-size: auto 60dvh;
+    background-position: 10% top;
+    background-color: var(--surface);
+  }
+  .auth-wrap {
+    padding: clamp(8rem, 29dvh, 19rem) 0 0;
+    align-items: stretch;
   }
   .auth-card {
-    padding: 1.5rem;
+    flex: 1;
+    width: 100%;
+    padding: 1.6rem clamp(1.2rem, 6vw, 3.5rem) max(2rem, env(safe-area-inset-bottom));
+    border-radius: 1.8rem 1.8rem 0 0;
+    border-bottom: 0;
   }
-  .auth-brand small {
-    display: none;
+  .auth-brand {
+    margin-bottom: 1.35rem;
+  }
+  h1 {
+    font-size: 1.65rem;
+    margin-bottom: 1.15rem;
   }
 }
-@media (prefers-reduced-transparency: reduce) {
+@media (max-height: 580px) {
+  .auth-wrap {
+    padding-top: 1.5rem;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .auth-card {
-    background: white;
+    background: var(--surface);
     backdrop-filter: none;
-  }
-}
-@media (prefers-contrast: more) {
-  .auth-card {
-    background: white;
-    border-color: #526b5b;
   }
 }
 </style>

@@ -35,6 +35,8 @@ const imports = {
     ])),
     ElMessageBox: { confirm: async () => {} },
   },
+  '@/composables/useTaskRows': await import('../src/composables/useTaskRows.ts'),
+  '@/utils/tasks': await import('../src/utils/tasks.ts'),
   '@/api/rooms': roomsApi,
   '@/api/roomTypes': roomTypesApi,
   '@/api/meterItems': meterItemsApi,
@@ -116,6 +118,10 @@ beforeEach(async () => {
   await finish(pending('GET', '/api/units/1/rooms'), [room(1), room(2, false)])
   await finish(pending('GET', '/api/room-types'), [])
   await finish(pending('GET', '/api/meter-items'), [])
+  await finish(pending('GET', '/api/home/tasks'), { rows: [
+    { room_id: 2, kind: 'collect', amount: 817, archived: true },
+    { room_id: 2, kind: 'collect', amount: 500, archived: false },
+  ] })
   requests = []
 })
 
@@ -125,136 +131,71 @@ afterEach(() => {
   globalThis.fetch = originalFetch
 })
 
-for (const initialStatus of [true, false]) {
-  test(`${initialStatus ? '空置改为已出租' : '已出租改为空置'}只提交出租状态并刷新房间与统计`, async () => {
-    const current = state.rooms.find((item) => item.is_active === initialStatus)
-    const action = state.toggleRoomStatus(current)
-    const write = pending('PUT', `/api/rooms/${current.id}`)
-    assert.deepEqual(JSON.parse(write.options.body), { is_active: !initialStatus })
-    assert.equal(state.changingStatus, current.id)
-    assert.equal(current.is_active, initialStatus)
 
-    await finish(write, { ...current, is_active: !initialStatus })
-    await refresh([room(1, false), room(2)])
-    await action
-    assert.equal(state.rooms.find((item) => item.id === current.id).is_active, !initialStatus)
-    assert.equal(state.changingStatus, undefined)
-    assert.equal(messages.success.length, 1)
-    assert.deepEqual(messages.error, [])
-    assert.deepEqual(messages.warning, [])
+test('出租状态只能通过租约变动，房间列表只提供查看和登记入口', async () => {
+  assert.equal(state.toggleRoomStatus, undefined)
+  assert.equal(state.balances.get(2), 500)
+  assert.doesNotMatch(descriptor.template.content, /仅标记已出租|设为空置/)
+  assert.match(descriptor.template.content, /登记入住/)
+  assert.match(descriptor.template.content, /查看租约/)
+  const form = await readFile(new URL('../src/components/rooms/RoomForm.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(form, /v-model="draft.is_active"/)
+})
+
+for (const status of ['vacant','rented','all']) {
+  test(`按 ${status} 查询后沿用服务端房态，保留租约租金`, async () => {
+    state.statusFilter = status
+    if (status === 'all') void state.loadRooms()
+    await flush()
+    const r = pending('GET','/api/units/1/rooms')
+    const url = new URL(r.url, 'https://test.invalid')
+    assert.equal(url.searchParams.get('is_active'),status === 'all'?null:String(status==='vacant'))
+    await finish(r,[{...room(2,false),has_tenant:true,current_rent:62000}])
+    assert.equal(state.rooms[0].current_rent,62000)
+    assert.equal(state.rooms[0].is_active,false)
+    assert.equal(requests.length,1)
   })
 }
 
-test('提交及刷新期间重复点击其他房间也不会再次提交', async () => {
-  const current = state.rooms[0]
-  const action = state.toggleRoomStatus(current)
-  await state.toggleRoomStatus(current)
-  await state.toggleRoomStatus(state.rooms[1])
-  state.openForm(current)
-  assert.equal(state.formVisible, false)
-  await state.removeRoom(current)
-  state.changePage(1)
-  assert.equal(state.page, 0)
-  assert.equal(requests.length, 1)
-  assert.equal(requests.filter((item) => item.options.method === 'PUT').length, 1)
-  assert.equal(requests.filter((item) => item.options.method === 'DELETE').length, 0)
+function edit() {
+  state.openForm(state.rooms[0])
+  return state.saveRoom({room_no:'A101',unit_id:1,price:60000})
+}
 
-  await finish(pending('PUT', '/api/rooms/1'), room(1, false))
-  await state.toggleRoomStatus(current)
-  await state.toggleRoomStatus(state.rooms[1])
-  assert.equal(requests.filter((item) => item.options.method === 'PUT').length, 1)
-  assert.equal(state.changingStatus, 1)
-  await refresh([room(1, false), room(2, false)])
+test('房间资料更新不提交房态，重复保存只发起一次请求', async () => {
+  const action=edit()
+  await state.saveRoom({room_no:'A102'})
+  const r=pending('PUT','/api/rooms/1')
+  assert.equal(requests.length,1)
+  assert.equal('is_active' in JSON.parse(r.options.body),false)
+  await finish(r,room(1))
+  await refresh([room(1)])
   await action
-  assert.equal(state.changingStatus, undefined)
+  assert.equal(state.formVisible,false)
 })
 
-test('保存、删除或加载期间禁止切换状态', async () => {
-  const current = state.rooms[0]
-  state.saving = true
-  await state.toggleRoomStatus(current)
-  state.saving = false
-  state.deleting = current.id
-  await state.toggleRoomStatus(current)
-  state.deleting = undefined
-  state.loading = true
-  await state.toggleRoomStatus(current)
-  state.loading = false
-  store.loading.value = true
-  await state.toggleRoomStatus(current)
-  store.loading.value = false
-  state.formVisible = true
-  await state.toggleRoomStatus(current)
-  state.formVisible = false
-  await state.toggleRoomStatus(room(21, true, 2))
-  assert.equal(requests.length, 0)
-})
-
-test('写入失败保留原状态并解除锁，重试可以成功', async () => {
-  const current = state.rooms[0]
-  const action = state.toggleRoomStatus(current)
-  await finish(pending('PUT', '/api/rooms/1'), undefined, '没有管理房间的权限')
+test('保存失败时保留原房态并提示重试',async () => {
+  const action=edit()
+  await finish(pending('PUT','/api/rooms/1'),undefined,'请先退租')
   await action
-  assert.equal(state.rooms[0].is_active, true)
-  assert.equal(state.changingStatus, undefined)
-  assert.deepEqual(messages.error, ['没有管理房间的权限'])
-  assert.equal(requests.length, 1)
-
-  const retry = state.toggleRoomStatus(current)
-  await finish(pending('PUT', '/api/rooms/1'), room(1, false))
-  await refresh([room(1, false), room(2, false)])
-  await retry
-  assert.equal(state.rooms[0].is_active, false)
-  assert.equal(state.changingStatus, undefined)
+  assert.equal(state.formError,'请先退租')
+  assert.equal(state.saving,false)
+  assert.equal(state.rooms[0].is_active,true)
 })
 
-test('筛选页最后一间房切换后移出结果时回到上一页', async () => {
-  state.statusFilter = 'vacant'
-  await Vue.nextTick()
-  await finish(pending('GET', '/api/units/1/rooms'), [room(1)])
-  state.page = 1
-  const action = state.toggleRoomStatus(state.rooms[0])
-  state.changePage(-1)
-  assert.equal(state.page, 1)
-  state.changePage(1)
-  assert.equal(state.page, 1)
-  await finish(pending('PUT', '/api/rooms/1'), room(1, false))
-  assert.equal(state.page, 0)
-  const reload = pending('GET', '/api/units/1/rooms')
-  assert.equal(new URL(reload.url, 'http://localhost').searchParams.get('offset'), '0')
-  assert.equal(new URL(reload.url, 'http://localhost').searchParams.get('is_active'), 'true')
-  await refresh([room(3)])
-  await action
-  assert.equal(state.rooms[0].id, 3)
-})
-
-test('全部房间筛选下切换状态保持当前页', async () => {
-  state.rooms = [room(1)]
-  state.page = 1
-  const action = state.toggleRoomStatus(state.rooms[0])
-  await finish(pending('PUT', '/api/rooms/1'), room(1, false))
-  assert.equal(state.page, 1)
-  assert.equal(new URL(pending('GET', '/api/units/1/rooms').url, 'http://localhost').searchParams.get('offset'), '20')
-  await refresh([room(1, false)])
-  await action
-})
-
-for (const failedRefresh of ['房间', '楼栋']) {
-  test(`${failedRefresh}刷新失败提示状态已保存，允许再次操作`, async () => {
-    const action = state.toggleRoomStatus(state.rooms[0])
-    await finish(pending('PUT', '/api/rooms/1'), room(1, false))
-    await refresh([room(1, false)], failedRefresh === '房间' ? '刷新失败' : undefined, failedRefresh === '楼栋' ? '刷新失败' : undefined)
+for (const subject of ['房间','楼栋']){
+  test(`保存后${subject}刷新失败不误报写入失败`,async () => {
+    const action=edit()
+    await finish(pending('PUT','/api/rooms/1'),room(1))
+    await refresh([room(1)], subject==='房间'?'失败':undefined,subject==='楼栋'?'失败':undefined)
     await action
-    assert.equal(state.changingStatus, undefined)
-    assert.equal(state.rooms[0].is_active, false)
-    assert.deepEqual(messages.error, [])
-    assert.equal(messages.warning.length, 1)
-    assert.match(messages.warning[0], /出租状态已(?:保存|更新).*刷新失败/)
+    assert.equal(messages.warning.length,1)
+    assert.equal(messages.error.length,0)
   })
 }
 
 test('写入期间切换楼栋，完成后只刷新楼栋统计而保留新楼栋房间', async () => {
-  const action = state.toggleRoomStatus(state.rooms[0])
+  const action = edit()
   const write = pending('PUT', '/api/rooms/1')
   store.setSelectedUnit(2)
   await Vue.nextTick()
@@ -274,12 +215,11 @@ test('写入期间切换楼栋，完成后只刷新楼栋统计而保留新楼�
   assert.equal(state.selectedUnitId, 2)
   assert.equal(state.rooms[0].id, 21)
   assert.equal(state.rooms[0].is_active, true)
-  assert.equal(state.changingStatus, undefined)
   assert.deepEqual(messages.success, [])
 })
 
 test('刷新期间切换楼栋，迟到的旧房间结果不能覆盖新楼栋', async () => {
-  const action = state.toggleRoomStatus(state.rooms[0])
+  const action = edit()
   await finish(pending('PUT', '/api/rooms/1'), room(1, false))
   const oldReload = pending('GET', '/api/units/1/rooms')
   store.setSelectedUnit(2)
@@ -292,11 +232,10 @@ test('刷新期间切换楼栋，迟到的旧房间结果不能覆盖新楼栋',
   await action
   assert.equal(state.rooms[0].id, 21)
   assert.equal(state.selectedUnitId, 2)
-  assert.equal(state.changingStatus, undefined)
 })
 
 test('写入完成前离开页面，不会继续刷新或显示成功提示', async () => {
-  const action = state.toggleRoomStatus(state.rooms[0])
+  const action = edit()
   renderer.render(null, container)
   await finish(pending('PUT', '/api/rooms/1'), room(1, false))
   await action

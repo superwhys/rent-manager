@@ -1,7 +1,8 @@
 package meterreading
 
 import (
-	"math"
+	"math/big"
+	"strconv"
 	"strings"
 	"time"
 
@@ -104,7 +105,11 @@ func (r *MeterReading) CalculateUsage(calcType string) error {
 		if r.CurrentReading < *r.PreviousReading {
 			return ErrCurrentReadingDecreased
 		}
-		usage := r.CurrentReading - *r.PreviousReading
+		current, previous := decimalValue(r.CurrentReading), decimalValue(*r.PreviousReading)
+		if current == nil || previous == nil {
+			return ErrInvalidUsageAmount
+		}
+		usage, _ := current.Sub(current, previous).Float64()
 		r.UsageAmount = &usage
 		return nil
 	default:
@@ -119,7 +124,21 @@ func (r *MeterReading) CalculateFee(unitPrice float64) (int, error) {
 	if r.UsageAmount == nil {
 		return 0, ErrInvalidUsageAmount
 	}
-	return int(math.Round(*r.UsageAmount * unitPrice)), nil
+	usage, price := decimalValue(*r.UsageAmount), decimalValue(unitPrice)
+	if usage == nil || price == nil || usage.Sign() < 0 {
+		return 0, ErrFeeOverflow
+	}
+	// 金额逐项按十进制四舍五入，避免 1.005 × 100 落到半分以下。
+	fee, err := strconv.Atoi(usage.Mul(usage, price).FloatString(0))
+	if err != nil || fee > domainmeteritem.MaxFixedAmount {
+		return 0, ErrFeeOverflow
+	}
+	return fee, nil
+}
+
+func decimalValue(value float64) *big.Rat {
+	r, _ := new(big.Rat).SetString(strconv.FormatFloat(value, 'g', -1, 64))
+	return r
 }
 
 func isValidPeriodMonth(periodMonth string) bool {

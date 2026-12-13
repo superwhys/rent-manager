@@ -3,12 +3,12 @@ package unit
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
 	appcore "github.com/superwhys/rent-manager/internal/app"
 	domainrbac "github.com/superwhys/rent-manager/internal/domain/rbac"
-	domainrentbill "github.com/superwhys/rent-manager/internal/domain/rentbill"
 	domainroom "github.com/superwhys/rent-manager/internal/domain/room"
 	domainunit "github.com/superwhys/rent-manager/internal/domain/unit"
 )
@@ -21,10 +21,14 @@ const (
 var unitLocation = time.FixedZone("Asia/Shanghai", 8*60*60)
 
 // Service 提供单元管理用例。
+type cashRepository interface {
+	MonthlyCash(context.Context, string, int, string) (int, error)
+}
+
 type Service struct {
 	repo         domainunit.Repository
 	roomRepo     domainroom.Repository
-	rentBillRepo domainrentbill.Repository
+	rentBillRepo cashRepository
 	rbacService  domainrbac.IRbacService
 	now          func() time.Time
 }
@@ -33,7 +37,7 @@ type Service struct {
 func NewService(
 	repo domainunit.Repository,
 	roomRepo domainroom.Repository,
-	rentBillRepo domainrentbill.Repository,
+	rentBillRepo cashRepository,
 	rbacRepo domainrbac.Repository,
 ) *Service {
 	return &Service{
@@ -76,7 +80,7 @@ func (s *Service) CreateUnit(
 }
 
 // GetUnit 获取当前账号可访问的单元详情。
-func (s *Service) GetUnitInfo(ctx context.Context, id int) (*domainunit.Unit, error) {
+func (s *Service) GetUnitInfo(ctx context.Context, id int) (*Summary, error) {
 	accountID, err := appcore.AccountIDFromContext(ctx)
 	if err != nil {
 		return nil, err
@@ -87,12 +91,14 @@ func (s *Service) GetUnitInfo(ctx context.Context, id int) (*domainunit.Unit, er
 		return nil, err
 	}
 
-	// TODO:
-	// 1. 获取预估月收入
-	// 2. 获取房间数
-	// 3. 获取在租数（可以租的）
-
-	return unit, nil
+	summaries, err := s.buildUnitSummaries(ctx, accountID, []*domainunit.Unit{unit})
+	if err != nil {
+		return nil, err
+	}
+	if !summaries[0].CanViewDetails {
+		return nil, domainrbac.ErrForbidden
+	}
+	return summaries[0], nil
 }
 
 // ListUnits 获取当前账号可访问的单元列表。
@@ -234,44 +240,71 @@ func (s *Service) buildUnitSummaries(
 		if !canViewDetails {
 			continue
 		}
-		summary.CanViewRooms, err = s.canViewUnit(ctx, accountID, unit, domainrbac.PermissionRoomView)
+		summary.CanViewRooms, err = s.canViewUnit(
+			ctx,
+			accountID,
+			unit,
+			domainrbac.PermissionRoomView,
+		)
 		if err != nil {
 			return nil, err
 		}
-		if summary.CanViewRooms {
-			summary.RoomCount, err = s.roomRepo.Count(ctx, unit.AccountID, domainroom.ListQuery{UnitID: unit.ID})
-			if err != nil {
-				return nil, err
-			}
-			summary.RentedCount, err = s.roomRepo.Count(ctx, unit.AccountID, domainroom.ListQuery{
-				UnitID:   unit.ID,
-				IsActive: &rented,
+		summary.CanViewBills, err = s.canViewUnit(
+			ctx,
+			accountID,
+			unit,
+			domainrbac.PermissionRentBillView,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if summary.CanViewRooms || summary.CanViewBills {
+			rentedRooms, err := s.roomRepo.List(ctx, unit.AccountID, domainroom.ListQuery{
+				UnitID: unit.ID, IsActive: &rented, SkipMeterItems: true, IncludeTenancy: true,
 			})
 			if err != nil {
 				return nil, err
 			}
-			summary.OccupancyStatus = unitOccupancyStatus(summary.RoomCount, summary.RentedCount)
-		}
-		summary.CanViewBills, err = s.canViewUnit(ctx, accountID, unit, domainrbac.PermissionRentBillView)
-		if err != nil {
-			return nil, err
+			if summary.CanViewRooms {
+				summary.RoomCount, err = s.roomRepo.Count(
+					ctx,
+					unit.AccountID,
+					domainroom.ListQuery{UnitID: unit.ID},
+				)
+				if err != nil {
+					return nil, err
+				}
+				summary.RentedCount = len(rentedRooms)
+				summary.OccupancyStatus = unitOccupancyStatus(
+					summary.RoomCount,
+					summary.RentedCount,
+				)
+			}
+			if summary.CanViewBills {
+				cents := 0
+				for _, room := range rentedRooms {
+					if room.CurrentRent != nil {
+						cents += *room.CurrentRent
+					} else {
+						cents += room.Price
+					}
+				}
+				summary.MonthlyRentAmount = fmt.Sprintf(
+					"%s.%02d",
+					formatAmountWithComma(cents/100),
+					cents%100,
+				)
+			}
 		}
 		if summary.CanViewBills {
-			summary.MonthlyRentAmount = mockUnitMonthlyRentAmount(unit)
 			if currentMonth == "" {
 				currentMonth = s.now().In(unitLocation).Format("2006-01")
 			}
-			bills, err := s.rentBillRepo.List(ctx, unit.AccountID, domainrentbill.ListQuery{
-				UnitID:      unit.ID,
-				PeriodMonth: currentMonth,
-				Status:      domainrentbill.StatusPaid,
-			})
+			amount, err := s.rentBillRepo.MonthlyCash(ctx, unit.AccountID, unit.ID, currentMonth)
 			if err != nil {
 				return nil, err
 			}
-			for _, bill := range bills {
-				summary.CurrentMonthReceivedAmount += bill.TotalAmount
-			}
+			summary.CurrentMonthReceivedAmount = amount
 		}
 	}
 
@@ -288,7 +321,8 @@ func (s *Service) canViewUnit(
 		return true, nil
 	}
 	if err := s.rbacService.RequireUnitPermission(ctx, accountID, unit.ID, permission); err != nil {
-		if errors.Is(err, domainrbac.ErrForbidden) || errors.Is(err, domainrbac.ErrUnitNotInAccount) {
+		if errors.Is(err, domainrbac.ErrForbidden) ||
+			errors.Is(err, domainrbac.ErrUnitNotInAccount) {
 			return false, nil
 		}
 		return false, err
@@ -312,13 +346,6 @@ func unitOccupancyStatus(roomCount int, rentedCount int) string {
 	}
 
 	return unitOccupancyStatusVacancy
-}
-
-// mockUnitMonthlyRentAmount 返回当前阶段用于首页展示的月租金金额。
-func mockUnitMonthlyRentAmount(unit *domainunit.Unit) string {
-	amount := 6000 + unit.ID*800
-
-	return formatAmountWithComma(amount)
 }
 
 // formatAmountWithComma 将整数金额格式化为千分位字符串。

@@ -66,11 +66,565 @@ definitions:
       Username:
         type: string
     type: object
+  billing.Account:
+    properties:
+      bills:
+        items:
+          $ref: '#/definitions/rentbill.RentBillDetailResponse'
+        type: array
+      changes:
+        items:
+          $ref: '#/definitions/rentbill.Change'
+        type: array
+      credit:
+        type: integer
+      deposit_amount:
+        type: integer
+      deposit_balance:
+        type: integer
+      deposit_received:
+        type: integer
+      outstanding:
+        type: integer
+      payments:
+        items:
+          $ref: '#/definitions/rentbill.Payment'
+        type: array
+      review_required:
+        type: boolean
+      reviews:
+        items:
+          $ref: '#/definitions/rentbill.MeterReview'
+        type: array
+      revision:
+        type: string
+      room_id:
+        type: integer
+      settlements:
+        items:
+          $ref: '#/definitions/rentbill.Settlement'
+        type: array
+      tenant_id:
+        type: integer
+    type: object
+  billing.BillAction:
+    properties:
+      delta:
+        type: integer
+      due_date:
+        type: string
+      follow_up_date:
+        type: string
+      item_id:
+        type: integer
+      notified_date:
+        type: string
+      preview_hash:
+        type: string
+      reason:
+        maxLength: 255
+        type: string
+      request_id:
+        maxLength: 64
+        type: string
+      version:
+        minimum: 1
+        type: integer
+      waive:
+        type: boolean
+    required:
+    - request_id
+    type: object
+  billing.BillPage:
+    properties:
+      amount:
+        type: integer
+      bills:
+        items:
+          $ref: '#/definitions/rentbill.RentBillResponse'
+        type: array
+      credit:
+        type: integer
+      outstanding:
+        type: integer
+      settled:
+        type: integer
+      total:
+        type: integer
+    type: object
+  billing.BillQuery:
+    properties:
+      fee_kind:
+        enum:
+        - RENT
+        - METER
+        - FIXED
+        type: string
+      from_date:
+        type: string
+      limit:
+        minimum: 0
+        type: integer
+      offset:
+        minimum: 0
+        type: integer
+      period_month:
+        type: string
+      room_id:
+        minimum: 0
+        type: integer
+      status:
+        enum:
+        - UNPAID
+        - PAID
+        - CANCELLED
+        - PARTIAL
+        - OVERDUE
+        - CREDIT
+        type: string
+      tenant_id:
+        minimum: 0
+        type: integer
+      to_date:
+        type: string
+    type: object
+  billing.CheckoutCommand:
+    properties:
+      channel:
+        type: string
+      checkout_date:
+        type: string
+      checkout_remark:
+        maxLength: 500
+        type: string
+      deduction:
+        minimum: 0
+        type: integer
+      deduction_reason:
+        maxLength: 255
+        type: string
+      deferred:
+        type: boolean
+      deposit_refund:
+        minimum: 0
+        type: integer
+      follow_up_date:
+        type: string
+      last_rent_date:
+        type: string
+      offsets:
+        items:
+          $ref: '#/definitions/rentbill.Allocation'
+        type: array
+      preview_hash:
+        type: string
+      readings:
+        items:
+          $ref: '#/definitions/billing.ReadingInput'
+        type: array
+      received:
+        minimum: 0
+        type: integer
+      rent_refund:
+        minimum: 0
+        type: integer
+      request_id:
+        type: string
+      transfer_credit:
+        type: boolean
+      version:
+        minimum: 1
+        type: integer
+    required:
+    - checkout_date
+    type: object
+  billing.CheckoutPreview:
+    properties:
+      billed_through:
+        type: string
+      bills:
+        items:
+          $ref: '#/definitions/billing.SettlementBill'
+        type: array
+      changes:
+        items:
+          $ref: '#/definitions/rentbill.Change'
+        type: array
+      checkout_date:
+        type: string
+      closing:
+        items:
+          $ref: '#/definitions/meterreading.Line'
+        type: array
+      credit:
+        type: integer
+      deposit_balance:
+        type: integer
+      deposit_before:
+        type: integer
+      last_rent_date:
+        type: string
+      missing_count:
+        type: integer
+      missing_items:
+        items:
+          type: string
+        type: array
+      outstanding:
+        type: integer
+      pending:
+        type: boolean
+      prepaid_through:
+        type: string
+      preview_hash:
+        type: string
+      rent_days:
+        type: integer
+      transferred:
+        type: integer
+    type: object
+  billing.Due:
+    properties:
+      amount:
+        type: integer
+      deposit_months:
+        type: integer
+      fee_kind:
+        type: string
+      floor:
+        type: integer
+      lines:
+        items:
+          $ref: '#/definitions/rentbill.Snapshot'
+        type: array
+      missing:
+        type: integer
+      missing_items:
+        items:
+          type: string
+        type: array
+      preview_hash:
+        type: string
+      previous_balance:
+        type: integer
+      rent_payment_months:
+        type: integer
+      review:
+        type: boolean
+      room_id:
+        type: integer
+      room_no:
+        type: string
+      scheduled_date:
+        type: string
+      tenant_id:
+        type: integer
+    type: object
+  billing.GenerateCommand:
+    properties:
+      remark:
+        maxLength: 255
+        type: string
+      request_id:
+        maxLength: 64
+        type: string
+      selections:
+        items:
+          $ref: '#/definitions/billing.Selection'
+        minItems: 1
+        type: array
+    required:
+    - request_id
+    - selections
+    type: object
+  billing.HandoverPreview:
+    properties:
+      changes:
+        items:
+          $ref: '#/definitions/rentbill.Change'
+        type: array
+      openings:
+        items:
+          $ref: '#/definitions/meterreading.Point'
+        type: array
+      revision:
+        type: string
+      tenant_id:
+        type: integer
+    type: object
+  billing.IssueResult:
+    properties:
+      bill_ids:
+        items:
+          type: integer
+        type: array
+      error:
+        type: string
+      payment_ids:
+        items:
+          type: integer
+        type: array
+      point_ids:
+        items:
+          type: integer
+        type: array
+      room_id:
+        type: integer
+      scheduled_date:
+        type: string
+      settlement_version:
+        type: integer
+      tenant_id:
+        type: integer
+    type: object
+  billing.PaymentCommand:
+    properties:
+      action:
+        type: string
+      allocations:
+        items:
+          $ref: '#/definitions/rentbill.Allocation'
+        type: array
+      amount:
+        type: integer
+      channel:
+        type: string
+      occurred_at:
+        type: string
+      reason:
+        maxLength: 255
+        type: string
+      request_id:
+        maxLength: 64
+        type: string
+      revision:
+        type: string
+      source_bill_id:
+        type: integer
+      target_bill_id:
+        type: integer
+      tenant_id:
+        minimum: 1
+        type: integer
+    required:
+    - request_id
+    type: object
+  billing.PaymentCorrection:
+    properties:
+      amount:
+        type: integer
+      reason:
+        maxLength: 255
+        type: string
+      request_id:
+        maxLength: 64
+        type: string
+      revision:
+        type: string
+    required:
+    - reason
+    - request_id
+    - revision
+    type: object
+  billing.ReadingCommand:
+    properties:
+      confirm_changes:
+        type: boolean
+      confirm_handover:
+        type: boolean
+      defer_review:
+        type: boolean
+      kind:
+        type: string
+      preview_hash:
+        type: string
+      readings:
+        items:
+          $ref: '#/definitions/billing.ReadingInput'
+        type: array
+      reject:
+        type: boolean
+      request_id:
+        type: string
+      review_id:
+        type: integer
+      revision:
+        type: string
+      scheduled_date:
+        type: string
+      tenant_id:
+        minimum: 1
+        type: integer
+      transfer_credit:
+        type: boolean
+    required:
+    - revision
+    type: object
+  billing.ReadingInput:
+    properties:
+      combine_gap:
+        type: boolean
+      current_reading:
+        minimum: 0
+        type: number
+      meter_item_id:
+        minimum: 1
+        type: integer
+      new_baseline:
+        type: number
+      reading_time:
+        type: string
+      remark:
+        maxLength: 255
+        type: string
+    required:
+    - current_reading
+    type: object
+  billing.ReadingPreview:
+    properties:
+      changes:
+        items:
+          $ref: '#/definitions/rentbill.Change'
+        type: array
+      extra:
+        items:
+          $ref: '#/definitions/rentbill.Snapshot'
+        type: array
+      handover:
+        $ref: '#/definitions/billing.HandoverPreview'
+      points:
+        items:
+          $ref: '#/definitions/meterreading.Point'
+        type: array
+      preview_hash:
+        type: string
+      requires_review:
+        type: boolean
+      transferable:
+        type: integer
+    type: object
+  billing.ReadingSlot:
+    properties:
+      is_active:
+        type: boolean
+      kind:
+        type: string
+      missing_count:
+        type: integer
+      pending_review:
+        type: boolean
+      period_month:
+        type: string
+      readings:
+        items:
+          $ref: '#/definitions/meterreading.Line'
+        type: array
+      rent_due:
+        type: boolean
+      revision:
+        type: string
+      room_id:
+        type: integer
+      room_no:
+        type: string
+      scheduled_date:
+        type: string
+      tenant_id:
+        type: integer
+      total_fee:
+        type: integer
+      unit_id:
+        type: integer
+    type: object
+  billing.Readings:
+    properties:
+      missing_count:
+        type: integer
+      period_month:
+        type: string
+      rooms:
+        items:
+          $ref: '#/definitions/billing.ReadingSlot'
+        type: array
+      summaries:
+        items:
+          $ref: '#/definitions/meterreading.MeterItemSummaryResponse'
+        type: array
+      total_fee:
+        type: integer
+      unit_id:
+        type: integer
+    type: object
+  billing.Selection:
+    properties:
+      allow_missing:
+        type: boolean
+      fee_kind:
+        enum:
+        - RENT
+        - METER
+        - FIXED
+        type: string
+      preview_hash:
+        type: string
+      room_id:
+        minimum: 1
+        type: integer
+      scheduled_date:
+        type: string
+      tenant_id:
+        minimum: 1
+        type: integer
+    required:
+    - preview_hash
+    - scheduled_date
+    type: object
+  billing.SettlementBill:
+    properties:
+      amount:
+        type: integer
+      bill_id:
+        type: integer
+      credit:
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/rentbill.BillItem'
+        type: array
+      offset:
+        type: integer
+      outstanding:
+        type: integer
+      scheduled_date:
+        type: string
+      settled:
+        type: integer
+    type: object
   ginutils.Ret-any:
     properties:
       code:
         type: integer
       data: {}
+      message: {}
+    type: object
+  ginutils.Ret-array_billing_Due:
+    properties:
+      code:
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/billing.Due'
+        type: array
+      message: {}
+    type: object
+  ginutils.Ret-array_billing_IssueResult:
+    properties:
+      code:
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/billing.IssueResult'
+        type: array
       message: {}
     type: object
   ginutils.Ret-array_meteritem_MeterItemResponse:
@@ -153,6 +707,16 @@ definitions:
         type: array
       message: {}
     type: object
+  ginutils.Ret-array_tenant_Response:
+    properties:
+      code:
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/tenant.Response'
+        type: array
+      message: {}
+    type: object
   ginutils.Ret-array_unit_UnitListResponse:
     properties:
       code:
@@ -179,12 +743,76 @@ definitions:
         $ref: '#/definitions/authkit.Account'
       message: {}
     type: object
+  ginutils.Ret-billing_Account:
+    properties:
+      code:
+        type: integer
+      data:
+        $ref: '#/definitions/billing.Account'
+      message: {}
+    type: object
+  ginutils.Ret-billing_BillPage:
+    properties:
+      code:
+        type: integer
+      data:
+        $ref: '#/definitions/billing.BillPage'
+      message: {}
+    type: object
+  ginutils.Ret-billing_CheckoutPreview:
+    properties:
+      code:
+        type: integer
+      data:
+        $ref: '#/definitions/billing.CheckoutPreview'
+      message: {}
+    type: object
+  ginutils.Ret-billing_ReadingPreview:
+    properties:
+      code:
+        type: integer
+      data:
+        $ref: '#/definitions/billing.ReadingPreview'
+      message: {}
+    type: object
+  ginutils.Ret-billing_ReadingSlot:
+    properties:
+      code:
+        type: integer
+      data:
+        $ref: '#/definitions/billing.ReadingSlot'
+      message: {}
+    type: object
+  ginutils.Ret-billing_Readings:
+    properties:
+      code:
+        type: integer
+      data:
+        $ref: '#/definitions/billing.Readings'
+      message: {}
+    type: object
+  ginutils.Ret-home_Report:
+    properties:
+      code:
+        type: integer
+      data:
+        $ref: '#/definitions/home.Report'
+      message: {}
+    type: object
   ginutils.Ret-home_Response:
     properties:
       code:
         type: integer
       data:
         $ref: '#/definitions/home.Response'
+      message: {}
+    type: object
+  ginutils.Ret-home_TaskPage:
+    properties:
+      code:
+        type: integer
+      data:
+        $ref: '#/definitions/home.TaskPage'
       message: {}
     type: object
   ginutils.Ret-meteritem_MeterItemResponse:
@@ -195,20 +823,12 @@ definitions:
         $ref: '#/definitions/meteritem.MeterItemResponse'
       message: {}
     type: object
-  ginutils.Ret-meterreading_RoomMonthReadingsResponse:
+  ginutils.Ret-rbac_AccessResponse:
     properties:
       code:
         type: integer
       data:
-        $ref: '#/definitions/meterreading.RoomMonthReadingsResponse'
-      message: {}
-    type: object
-  ginutils.Ret-meterreading_UnitMonthReadingsResponse:
-    properties:
-      code:
-        type: integer
-      data:
-        $ref: '#/definitions/meterreading.UnitMonthReadingsResponse'
+        $ref: '#/definitions/rbac.AccessResponse'
       message: {}
     type: object
   ginutils.Ret-rbac_RoleResponse:
@@ -219,14 +839,6 @@ definitions:
         $ref: '#/definitions/rbac.RoleResponse'
       message: {}
     type: object
-  ginutils.Ret-rentbill_GeneratedRentBillsResponse:
-    properties:
-      code:
-        type: integer
-      data:
-        $ref: '#/definitions/rentbill.GeneratedRentBillsResponse'
-      message: {}
-    type: object
   ginutils.Ret-rentbill_RentBillDetailResponse:
     properties:
       code:
@@ -235,12 +847,12 @@ definitions:
         $ref: '#/definitions/rentbill.RentBillDetailResponse'
       message: {}
     type: object
-  ginutils.Ret-rentbill_RentBillResponse:
+  ginutils.Ret-rentbill_Result:
     properties:
       code:
         type: integer
       data:
-        $ref: '#/definitions/rentbill.RentBillResponse'
+        $ref: '#/definitions/rentbill.Result'
       message: {}
     type: object
   ginutils.Ret-room_RoomResponse:
@@ -275,6 +887,30 @@ definitions:
         $ref: '#/definitions/routers.SessionResponse'
       message: {}
     type: object
+  ginutils.Ret-tenant_Preview:
+    properties:
+      code:
+        type: integer
+      data:
+        $ref: '#/definitions/tenant.Preview'
+      message: {}
+    type: object
+  ginutils.Ret-tenant_Response:
+    properties:
+      code:
+        type: integer
+      data:
+        $ref: '#/definitions/tenant.Response'
+      message: {}
+    type: object
+  ginutils.Ret-unit_UnitListResponse:
+    properties:
+      code:
+        type: integer
+      data:
+        $ref: '#/definitions/unit.UnitListResponse'
+      message: {}
+    type: object
   ginutils.Ret-unit_UnitResponse:
     properties:
       code:
@@ -294,6 +930,92 @@ definitions:
       vacant_room_count:
         type: integer
     type: object
+  home.CashEntry:
+    properties:
+      actor_id:
+        type: string
+      channel:
+        type: string
+      date:
+        type: string
+      deposit:
+        type: integer
+      id:
+        type: integer
+      income:
+        type: integer
+      room_id:
+        type: integer
+      room_no:
+        type: string
+      tenant_id:
+        type: integer
+      unit_id:
+        type: integer
+      unit_name:
+        type: string
+    type: object
+  home.LeaseAlert:
+    properties:
+      count:
+        type: integer
+      unit_id:
+        type: integer
+      unit_name:
+        type: string
+    type: object
+  home.Month:
+    properties:
+      base_rent:
+        type: integer
+      credit:
+        type: integer
+      deposit_in:
+        type: integer
+      deposit_out:
+        type: integer
+      expected:
+        type: integer
+      fixed_fee:
+        type: integer
+      income:
+        type: integer
+      meter_fee:
+        type: integer
+      net_income:
+        type: integer
+      overdue:
+        type: integer
+      paid_count:
+        type: integer
+      period_month:
+        type: string
+      received:
+        type: integer
+      refunded:
+        type: integer
+      unissued:
+        type: integer
+      unpaid:
+        type: integer
+      unpaid_count:
+        type: integer
+    type: object
+  home.Report:
+    properties:
+      cash:
+        items:
+          $ref: '#/definitions/home.CashEntry'
+        type: array
+      deposit_units:
+        type: integer
+      months:
+        items:
+          $ref: '#/definitions/home.Month'
+        type: array
+      unit_count:
+        type: integer
+    type: object
   home.Response:
     properties:
       building_room_summary:
@@ -304,12 +1026,22 @@ definitions:
         type: string
       income_decimal:
         type: string
+      lease_alerts:
+        items:
+          $ref: '#/definitions/home.LeaseAlert'
+        type: array
       monthly_growth:
         type: string
+      report:
+        $ref: '#/definitions/home.Report'
+      room_unit_count:
+        type: integer
       stats:
         items:
           $ref: '#/definitions/home.StatResponse'
         type: array
+      tasks:
+        $ref: '#/definitions/home.TaskPage'
       todos:
         items:
           $ref: '#/definitions/home.TodoResponse'
@@ -324,14 +1056,98 @@ definitions:
       value:
         type: string
     type: object
+  home.Task:
+    properties:
+      amount:
+        type: integer
+      archived:
+        type: boolean
+      bill_id:
+        type: integer
+      date:
+        type: string
+      description:
+        type: string
+      fees:
+        items:
+          type: string
+        type: array
+      floor:
+        type: integer
+      follow_up_date:
+        type: string
+      kind:
+        type: string
+      missing:
+        type: integer
+      name:
+        type: string
+      overdue_days:
+        type: integer
+      phone:
+        type: string
+      room_id:
+        type: integer
+      room_no:
+        type: string
+      settled:
+        type: integer
+      tenant_id:
+        type: integer
+      unit_id:
+        type: integer
+      unit_name:
+        type: string
+    type: object
+  home.TaskPage:
+    properties:
+      credit:
+        type: integer
+      deposits:
+        type: integer
+      lease_count:
+        type: integer
+      longest:
+        type: integer
+      missing:
+        type: integer
+      overdue:
+        type: integer
+      overdue_count:
+        type: integer
+      overdue_leases:
+        type: integer
+      pending_count:
+        type: integer
+      pending_refund:
+        type: integer
+      reading_units:
+        type: integer
+      rows:
+        items:
+          $ref: '#/definitions/home.Task'
+        type: array
+      today_count:
+        type: integer
+      today_missing:
+        type: integer
+      total:
+        type: integer
+      unissued:
+        type: integer
+    type: object
   home.TodoResponse:
     properties:
       description:
+        type: string
+      period_month:
         type: string
       tag:
         type: string
       title:
         type: string
+      unit_id:
+        type: integer
     type: object
   meteritem.CreateMeterItemCommand:
     properties:
@@ -400,6 +1216,47 @@ definitions:
     - MeterItemID
     - code
     type: object
+  meterreading.Line:
+    properties:
+      combine_gap:
+        type: boolean
+      covered:
+        type: boolean
+      current_reading:
+        type: number
+      fee:
+        type: integer
+      gap:
+        type: boolean
+      id:
+        type: integer
+      is_recorded:
+        type: boolean
+      meter_item:
+        $ref: '#/definitions/tenant.Fee'
+      previous_date:
+        type: string
+      previous_reading:
+        type: number
+      reader_id:
+        type: string
+      reading_time:
+        type: string
+      remark:
+        type: string
+      segments:
+        items:
+          $ref: '#/definitions/meterreading.Segment'
+        type: array
+      shared_point_id:
+        type: integer
+      usage_amount:
+        type: number
+      vacant_usage:
+        type: number
+      version:
+        type: integer
+    type: object
   meterreading.MeterItemSummaryResponse:
     properties:
       calc_type:
@@ -421,26 +1278,10 @@ definitions:
       usage_amount:
         type: number
     type: object
-  meterreading.MeterReadingInput:
-    properties:
-      current_reading:
-        minimum: 0
-        type: number
-      meter_item_id:
-        minimum: 1
-        type: integer
-      previous_reading:
-        minimum: 0
-        type: number
-      reading_time:
-        type: string
-      remark:
-        type: string
-    required:
-    - meter_item_id
-    type: object
   meterreading.MeterReadingLineResponse:
     properties:
+      can_edit_baseline:
+        type: boolean
       current_reading:
         type: number
       fee:
@@ -470,62 +1311,62 @@ definitions:
       usage_amount:
         type: number
     type: object
-  meterreading.RoomMonthReadingsResponse:
+  meterreading.Point:
     properties:
-      is_active:
+      combine_gap:
         type: boolean
-      missing_count:
+      current_reading:
+        type: number
+      id:
         type: integer
-      period_month:
+      kind:
         type: string
-      readings:
-        items:
-          $ref: '#/definitions/meterreading.MeterReadingLineResponse'
-        type: array
-      room_id:
+      meter_item_id:
         type: integer
-      room_no:
+      new_baseline:
+        type: number
+      reader_id:
         type: string
-      total_fee:
+      reading_time:
+        type: string
+      remark:
+        type: string
+      scheduled_date:
+        type: string
+      shared_point_id:
         type: integer
-      unit_id:
+      vacant_usage:
+        type: number
+      version:
         type: integer
     type: object
-  meterreading.SaveRoomMonthCommand:
+  meterreading.Segment:
     properties:
-      RoomID:
-        minimum: 1
+      amount:
         type: integer
-      period_month:
+      current_reading:
+        type: number
+      from:
         type: string
-      readings:
-        items:
-          $ref: '#/definitions/meterreading.MeterReadingInput'
-        minItems: 1
-        type: array
-    required:
-    - RoomID
-    - period_month
-    - readings
+      previous_reading:
+        type: number
+      to:
+        type: string
+      unit_price:
+        type: number
+      usage_amount:
+        type: number
     type: object
-  meterreading.UnitMonthReadingsResponse:
+  rbac.AccessResponse:
     properties:
-      missing_count:
-        type: integer
-      period_month:
-        type: string
-      rooms:
-        items:
-          $ref: '#/definitions/meterreading.RoomMonthReadingsResponse'
-        type: array
-      summaries:
-        items:
-          $ref: '#/definitions/meterreading.MeterItemSummaryResponse'
-        type: array
-      total_fee:
-        type: integer
-      unit_id:
-        type: integer
+      grants:
+        additionalProperties:
+          items:
+            type: string
+          type: array
+        type: object
+      is_admin:
+        type: boolean
     type: object
   rbac.CreatePermissionGroupItem:
     properties:
@@ -557,6 +1398,10 @@ definitions:
         type: boolean
       name:
         type: string
+      permission_group_ids:
+        items:
+          type: integer
+        type: array
     required:
     - name
     type: object
@@ -586,6 +1431,8 @@ definitions:
     type: object
   rbac.PermissionGroupResponse:
     properties:
+      builtin:
+        type: boolean
       code:
         type: string
       description:
@@ -686,19 +1533,80 @@ definitions:
         type: boolean
       name:
         type: string
+      permission_group_ids:
+        items:
+          type: integer
+        type: array
     required:
     - RoleID
     - name
     type: object
-  rentbill.CancelRentBillCommand:
+  rentbill.Adjustment:
     properties:
-      RentBillID:
-        minimum: 1
-        type: integer
-      remark:
+      actor_id:
         type: string
-    required:
-    - RentBillID
+      at:
+        type: string
+      basis:
+        $ref: '#/definitions/rentbill.Snapshot'
+      delta:
+        type: integer
+      reason:
+        type: string
+    type: object
+  rentbill.Allocation:
+    properties:
+      amount:
+        type: integer
+      bill_id:
+        type: integer
+      item_id:
+        type: integer
+      version:
+        type: integer
+    type: object
+  rentbill.BillEntry:
+    properties:
+      amount:
+        type: integer
+      channel:
+        type: string
+      id:
+        type: integer
+      kind:
+        type: string
+      occurred_at:
+        type: string
+    type: object
+  rentbill.BillItem:
+    properties:
+      adjustments:
+        items:
+          $ref: '#/definitions/rentbill.Adjustment'
+        type: array
+      amount:
+        type: integer
+      id:
+        type: integer
+      original:
+        $ref: '#/definitions/rentbill.Snapshot'
+      settled:
+        type: integer
+      waived:
+        type: boolean
+    type: object
+  rentbill.Change:
+    properties:
+      after:
+        $ref: '#/definitions/rentbill.Snapshot'
+      before:
+        $ref: '#/definitions/rentbill.Snapshot'
+      bill_id:
+        type: integer
+      delta:
+        type: integer
+      item_id:
+        type: integer
     type: object
   rentbill.FixedItemResponse:
     properties:
@@ -709,58 +1617,70 @@ definitions:
       meter_item_id:
         type: integer
     type: object
-  rentbill.GenerateRoomRentBillCommand:
+  rentbill.FollowUp:
     properties:
-      RoomID:
-        minimum: 1
-        type: integer
-      period_month:
+      actor_id:
         type: string
-      remark:
+      at:
         type: string
-    required:
-    - RoomID
-    - period_month
+      date:
+        type: string
+      note:
+        type: string
     type: object
-  rentbill.GenerateUnitRentBillsCommand:
+  rentbill.MeterReview:
     properties:
-      UnitID:
-        minimum: 1
+      actor_id:
+        type: string
+      id:
         type: integer
-      period_month:
-        type: string
-      remark:
-        type: string
-    required:
-    - UnitID
-    - period_month
-    type: object
-  rentbill.GeneratedRentBillsResponse:
-    properties:
-      saved_bills:
+      points:
         items:
-          $ref: '#/definitions/rentbill.RentBillResponse'
-        type: array
-      skipped_bills:
-        items:
-          $ref: '#/definitions/rentbill.RentBillResponse'
+          $ref: '#/definitions/meterreading.Point'
         type: array
     type: object
-  rentbill.MarkRentBillPaidCommand:
+  rentbill.Payment:
     properties:
-      RentBillID:
-        minimum: 1
-        type: integer
-      paid_at:
+      actor_id:
         type: string
-    required:
-    - RentBillID
+      allocations:
+        items:
+          $ref: '#/definitions/rentbill.Allocation'
+        type: array
+      amount:
+        type: integer
+      channel:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: integer
+      kind:
+        type: string
+      occurred_at:
+        type: string
+      original_id:
+        type: integer
+      reason:
+        type: string
     type: object
   rentbill.RentBillDetailResponse:
     properties:
+      balance:
+        type: integer
       base_rent:
         type: integer
+      cash:
+        type: integer
       created_at:
+        type: string
+      credit:
+        type: integer
+      days_overdue:
+        type: integer
+      deposit_months:
+        type: integer
+      due_date:
         type: string
       fixed_fee:
         type: integer
@@ -768,54 +1688,240 @@ definitions:
         items:
           $ref: '#/definitions/rentbill.FixedItemResponse'
         type: array
+      follow_up:
+        type: string
+      follow_up_date:
+        type: string
+      follow_ups:
+        items:
+          $ref: '#/definitions/rentbill.FollowUp'
+        type: array
+      history:
+        items:
+          $ref: '#/definitions/rentbill.BillEntry'
+        type: array
       id:
         type: integer
+      internal:
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/rentbill.BillItem'
+        type: array
       meter_fee:
         type: integer
       meter_readings:
         items:
           $ref: '#/definitions/meterreading.MeterReadingLineResponse'
         type: array
+      notified_date:
+        type: string
+      other_balance:
+        type: integer
       paid_at:
         type: string
       period_month:
         type: string
       remark:
         type: string
+      rent_payment_months:
+        type: integer
+      replaces_id:
+        type: integer
+      review_required:
+        type: boolean
       room_id:
+        type: integer
+      room_no:
+        type: string
+      scheduled_date:
+        type: string
+      settled_amount:
         type: integer
       status:
         type: string
+      tenant_id:
+        type: integer
       total_amount:
         type: integer
       updated_at:
         type: string
+      version:
+        type: integer
     type: object
   rentbill.RentBillResponse:
     properties:
+      balance:
+        type: integer
       base_rent:
         type: integer
       created_at:
         type: string
+      credit:
+        type: integer
+      days_overdue:
+        type: integer
+      due_date:
+        type: string
       fixed_fee:
         type: integer
+      follow_up:
+        type: string
+      follow_up_date:
+        type: string
       id:
         type: integer
       meter_fee:
         type: integer
+      notified_date:
+        type: string
       paid_at:
         type: string
       period_month:
         type: string
       remark:
         type: string
+      replaces_id:
+        type: integer
       room_id:
+        type: integer
+      room_no:
+        type: string
+      scheduled_date:
+        type: string
+      settled_amount:
         type: integer
       status:
         type: string
+      tenant_id:
+        type: integer
       total_amount:
         type: integer
       updated_at:
+        type: string
+      version:
+        type: integer
+    type: object
+  rentbill.Result:
+    properties:
+      bill_ids:
+        items:
+          type: integer
+        type: array
+      payment_ids:
+        items:
+          type: integer
+        type: array
+      point_ids:
+        items:
+          type: integer
+        type: array
+      settlement_version:
+        type: integer
+      tenant_id:
+        type: integer
+    type: object
+  rentbill.Settlement:
+    properties:
+      actor_id:
+        type: string
+      bill_ids:
+        items:
+          type: integer
+        type: array
+      checkout_date:
+        type: string
+      created_at:
+        type: string
+      credit:
+        type: integer
+      deducted:
+        type: integer
+      deduction_reason:
+        type: string
+      deferred:
+        type: boolean
+      deposit_balance:
+        type: integer
+      deposit_before:
+        type: integer
+      deposit_refund:
+        type: integer
+      follow_up_date:
+        type: string
+      last_rent_date:
+        type: string
+      lines:
+        items:
+          $ref: '#/definitions/rentbill.SettlementLine'
+        type: array
+      missing_count:
+        type: integer
+      missing_items:
+        items:
+          type: string
+        type: array
+      offset:
+        type: integer
+      outstanding:
+        type: integer
+      payment_ids:
+        items:
+          type: integer
+        type: array
+      reason:
+        type: string
+      received:
+        type: integer
+      rent_refund:
+        type: integer
+      room_no:
+        type: string
+      transferred:
+        type: integer
+      version:
+        type: integer
+    type: object
+  rentbill.SettlementLine:
+    properties:
+      amount:
+        type: integer
+      bill_id:
+        type: integer
+      end_date:
+        type: string
+      label:
+        type: string
+      settled:
+        type: integer
+      start_date:
+        type: string
+    type: object
+  rentbill.Snapshot:
+    properties:
+      amount:
+        type: integer
+      due_date:
+        type: string
+      end_date:
+        type: string
+      kind:
+        type: string
+      label:
+        type: string
+      meter_item_id:
+        type: integer
+      month_index:
+        type: integer
+      rates:
+        items:
+          $ref: '#/definitions/tenant.Rate'
+        type: array
+      reading:
+        $ref: '#/definitions/meterreading.Line'
+      source_key:
+        type: string
+      start_date:
         type: string
     type: object
   room.CreateRoomInUnitCommand:
@@ -848,8 +1954,20 @@ definitions:
     type: object
   room.RoomResponse:
     properties:
+      current_rent:
+        type: integer
+      deposit_amount:
+        type: integer
+      deposit_months:
+        type: integer
       floor:
         type: integer
+      future_rent:
+        type: integer
+      future_rent_date:
+        type: string
+      has_tenant:
+        type: boolean
       id:
         type: integer
       is_active:
@@ -858,7 +1976,13 @@ definitions:
         items:
           $ref: '#/definitions/meteritem.MeterItemResponse'
         type: array
+      next_reading_date:
+        type: string
+      next_rent_date:
+        type: string
       price:
+        type: integer
+      rent_payment_months:
         type: integer
       room_no:
         type: string
@@ -951,6 +2075,341 @@ definitions:
       is_super_admin:
         type: boolean
     type: object
+  tenant.Charge:
+    properties:
+      amount:
+        type: integer
+      due_date:
+        type: string
+      end_date:
+        type: string
+      kind:
+        type: string
+      label:
+        type: string
+      meter_item_id:
+        type: integer
+      month_index:
+        type: integer
+      rates:
+        items:
+          $ref: '#/definitions/tenant.Rate'
+        type: array
+      source_key:
+        type: string
+      start_date:
+        type: string
+    type: object
+  tenant.CreateCommand:
+    properties:
+      deposit_amount:
+        type: integer
+      deposit_months:
+        type: integer
+      end_date:
+        type: string
+      monthly_rent:
+        type: integer
+      name:
+        type: string
+      openings:
+        items:
+          $ref: '#/definitions/tenant.Opening'
+        type: array
+      phone:
+        type: string
+      preview_hash:
+        type: string
+      remark:
+        type: string
+      rent_payment_months:
+        type: integer
+      request_id:
+        maxLength: 64
+        type: string
+      room_id:
+        minimum: 1
+        type: integer
+      start_date:
+        type: string
+    type: object
+  tenant.Fee:
+    properties:
+      calc_type:
+        type: string
+      code:
+        type: string
+      id:
+        type: integer
+      unit:
+        type: string
+      unit_price:
+        type: number
+    type: object
+  tenant.Handover:
+    properties:
+      checkout_date:
+        type: string
+      current_reading:
+        type: number
+      id:
+        type: integer
+      meter_item_id:
+        type: integer
+      reading_time:
+        type: string
+      tenant_id:
+        type: integer
+    type: object
+  tenant.Month:
+    properties:
+      charges:
+        items:
+          $ref: '#/definitions/tenant.Charge'
+        type: array
+      end_date:
+        type: string
+      index:
+        type: integer
+      next_date:
+        type: string
+      start_date:
+        type: string
+    type: object
+  tenant.Opening:
+    properties:
+      meter_item_id:
+        type: integer
+      reading:
+        type: number
+    type: object
+  tenant.Preview:
+    properties:
+      changes:
+        items:
+          $ref: '#/definitions/rentbill.Change'
+        type: array
+      deposit_amount:
+        type: integer
+      first_total:
+        type: integer
+      handover:
+        items:
+          $ref: '#/definitions/tenant.Handover'
+        type: array
+      months:
+        items:
+          $ref: '#/definitions/tenant.Month'
+        type: array
+      next_reading_date:
+        type: string
+      next_rent_date:
+        type: string
+      payment_change_date:
+        type: string
+      preview_hash:
+        type: string
+      review_required:
+        type: boolean
+      term:
+        $ref: '#/definitions/tenant.Term'
+    type: object
+  tenant.PreviewCommand:
+    properties:
+      adjust_terms:
+        type: boolean
+      deposit_amount:
+        type: integer
+      deposit_months:
+        type: integer
+      effective_from:
+        type: string
+      end_date:
+        type: string
+      monthly_rent:
+        type: integer
+      name:
+        type: string
+      openings:
+        items:
+          $ref: '#/definitions/tenant.Opening'
+        type: array
+      phone:
+        type: string
+      preview_hash:
+        type: string
+      reason:
+        maxLength: 255
+        type: string
+      refresh_items:
+        type: boolean
+      remark:
+        type: string
+      rent_payment_months:
+        type: integer
+      request_id:
+        maxLength: 64
+        type: string
+      room_id:
+        minimum: 1
+        type: integer
+      start_date:
+        type: string
+      tenant_id:
+        type: integer
+      version:
+        type: integer
+    type: object
+  tenant.Rate:
+    properties:
+      amount:
+        type: integer
+      days:
+        type: integer
+      from:
+        type: string
+      full_days:
+        type: integer
+      monthly:
+        type: integer
+      to:
+        type: string
+    type: object
+  tenant.RenewCommand:
+    properties:
+      effective_from:
+        type: string
+      end_date:
+        type: string
+      monthly_rent:
+        type: integer
+      preview_hash:
+        type: string
+      reason:
+        maxLength: 255
+        type: string
+      refresh_items:
+        type: boolean
+      rent_payment_months:
+        type: integer
+      request_id:
+        maxLength: 64
+        type: string
+      version:
+        minimum: 1
+        type: integer
+    required:
+    - request_id
+    type: object
+  tenant.Renewal:
+    properties:
+      date:
+        type: string
+      effective_from:
+        type: string
+      end_date:
+        type: string
+      monthly_rent:
+        type: integer
+      previous_end_date:
+        type: string
+      previous_rent:
+        type: integer
+      rent_payment_months:
+        type: integer
+    type: object
+  tenant.Response:
+    properties:
+      checkout_date:
+        type: string
+      checkout_remark:
+        type: string
+      deposit_amount:
+        type: integer
+      deposit_months:
+        type: integer
+      end_date:
+        type: string
+      id:
+        type: integer
+      last_rent_date:
+        type: string
+      monthly_rent:
+        type: integer
+      name:
+        type: string
+      next_reading_date:
+        type: string
+      next_rent_date:
+        type: string
+      phone:
+        type: string
+      refund:
+        type: integer
+      remark:
+        type: string
+      renewals:
+        items:
+          $ref: '#/definitions/tenant.Renewal'
+        type: array
+      rent_payment_months:
+        type: integer
+      room_id:
+        type: integer
+      room_no:
+        type: string
+      start_date:
+        type: string
+      terms:
+        items:
+          $ref: '#/definitions/tenant.Term'
+        type: array
+      unit_id:
+        type: integer
+      version:
+        type: integer
+    type: object
+  tenant.Term:
+    properties:
+      effective_from:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/tenant.Fee'
+        type: array
+      monthly_rent:
+        type: integer
+      payment_from:
+        type: integer
+      reason:
+        type: string
+      rent_payment_months:
+        type: integer
+    type: object
+  tenant.UpdateCommand:
+    properties:
+      deposit_amount:
+        type: integer
+      deposit_months:
+        type: integer
+      end_date:
+        type: string
+      monthly_rent:
+        type: integer
+      name:
+        type: string
+      phone:
+        type: string
+      remark:
+        type: string
+      rent_payment_months:
+        type: integer
+      start_date:
+        type: string
+      version:
+        minimum: 1
+        type: integer
+    type: object
   unit.CreateUnitCommand:
     properties:
       address:
@@ -1000,7 +2459,7 @@ definitions:
       city:
         type: string
       current_month_received_amount:
-        description: 单位分，按账单月份统计。
+        description: 单位分，按到账月份统计经营收款净额。
         type: integer
       default_meter_items:
         items:
@@ -1303,6 +2762,27 @@ paths:
       summary: 使用邮箱和密码登录已有账号
       tags:
       - auth
+  /auth/password-reset:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 邮箱、验证码和新密码
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.RegisterRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-routers_LoginResponse'
+      summary: 使用邮箱验证码重设已有账号密码，撤销旧会话并重新登录
+      tags:
+      - auth
   /auth/register:
     post:
       consumes:
@@ -1363,6 +2843,75 @@ paths:
       security:
       - BearerAuth: []
       summary: 获取首页聚合数据
+      tags:
+      - home
+  /home/report:
+    get:
+      parameters:
+      - description: 房源 ID，默认所有具备账单查看权限的房源
+        in: query
+        name: unit_id
+        type: integer
+      - description: 截止月份 YYYY-MM，默认当月
+        in: query
+        name: period_month
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-home_Report'
+      security:
+      - BearerAuth: []
+      summary: 按账期统计最近十二个月的应收、实收、待收和费用构成
+      tags:
+      - home
+  /home/tasks:
+    get:
+      parameters:
+      - enum:
+        - RENT
+        - METER
+        - FIXED
+        in: query
+        name: fee_kind
+        type: string
+      - in: query
+        name: from_date
+        type: string
+      - in: query
+        name: group_by_lease
+        type: boolean
+      - in: query
+        name: kind
+        type: string
+      - in: query
+        minimum: 0
+        name: limit
+        type: integer
+      - in: query
+        minimum: 0
+        name: offset
+        type: integer
+      - in: query
+        name: to_date
+        type: string
+      - in: query
+        minimum: 0
+        name: unit_id
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-home_TaskPage'
+      security:
+      - BearerAuth: []
+      summary: 查看全部租约待办和逾期明细
       tags:
       - home
   /meter-items:
@@ -1433,6 +2982,25 @@ paths:
       tags:
       - meter_item
   /meter-items/{meter_item_id}:
+    delete:
+      parameters:
+      - description: 收费项ID
+        in: path
+        name: meter_item_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-any'
+      security:
+      - BearerAuth: []
+      summary: 删除本人未被房源或房间使用的收费项，保留历史账单快照
+      tags:
+      - meter_item
     get:
       parameters:
       - description: 抄表项ID
@@ -1484,6 +3052,62 @@ paths:
       summary: 更新抄表项
       tags:
       - meter_item
+  /payments/{payment_id}/refund:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: payment_id
+        in: path
+        name: payment_id
+        required: true
+        type: integer
+      - description: 按原始收款登记实际退款，金额单位为分
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/billing.PaymentCorrection'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-rentbill_Result'
+      security:
+      - BearerAuth: []
+      summary: 按原始收款登记实际退款
+      tags:
+      - rent_bill
+  /payments/{payment_id}/reverse:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: payment_id
+        in: path
+        name: payment_id
+        required: true
+        type: integer
+      - description: 冲正误登记的交易，金额单位为分
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/billing.PaymentCorrection'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-rentbill_Result'
+      security:
+      - BearerAuth: []
+      summary: 冲正误登记的交易
+      tags:
+      - rent_bill
   /rent-bills/{rent_bill_id}:
     get:
       description: meter_readings 和 fixed_items 为生成账单时的冻结明细，历史无快照时为 null，新账单无对应项目时为
@@ -1506,60 +3130,144 @@ paths:
       summary: 获取账单详情
       tags:
       - rent_bill
+  /rent-bills/{rent_bill_id}/adjustments:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: rent_bill_id
+        in: path
+        name: rent_bill_id
+        required: true
+        type: integer
+      - description: 调整费用或免收项目，金额单位为分
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/billing.BillAction'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-rentbill_Result'
+      security:
+      - BearerAuth: []
+      summary: 调整费用或免收项目
+      tags:
+      - rent_bill
   /rent-bills/{rent_bill_id}/cancel:
     post:
       consumes:
       - application/json
       parameters:
-      - description: 账单ID
+      - description: rent_bill_id
         in: path
         name: rent_bill_id
         required: true
         type: integer
-      - description: 取消参数
+      - description: 取消未结算账单，金额单位为分
         in: body
         name: request
         required: true
         schema:
-          $ref: '#/definitions/rentbill.CancelRentBillCommand'
+          $ref: '#/definitions/billing.BillAction'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ginutils.Ret-rentbill_RentBillResponse'
+            $ref: '#/definitions/ginutils.Ret-rentbill_Result'
       security:
       - BearerAuth: []
-      summary: 取消账单
+      summary: 取消未结算账单
       tags:
       - rent_bill
-  /rent-bills/{rent_bill_id}/paid:
+  /rent-bills/{rent_bill_id}/follow-up:
     post:
       consumes:
       - application/json
       parameters:
-      - description: 账单ID
+      - description: rent_bill_id
         in: path
         name: rent_bill_id
         required: true
         type: integer
-      - description: 收款参数
+      - description: 记录催收跟进结果，金额单位为分
         in: body
         name: request
         required: true
         schema:
-          $ref: '#/definitions/rentbill.MarkRentBillPaidCommand'
+          $ref: '#/definitions/billing.BillAction'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ginutils.Ret-rentbill_RentBillResponse'
+            $ref: '#/definitions/ginutils.Ret-rentbill_Result'
       security:
       - BearerAuth: []
-      summary: 标记账单已收款
+      summary: 记录催收跟进结果
+      tags:
+      - rent_bill
+  /rent-bills/{rent_bill_id}/notify-record:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: rent_bill_id
+        in: path
+        name: rent_bill_id
+        required: true
+        type: integer
+      - description: 记录已通知日期和付款截止日，金额单位为分
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/billing.BillAction'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-rentbill_Result'
+      security:
+      - BearerAuth: []
+      summary: 记录已通知日期和付款截止日
+      tags:
+      - rent_bill
+  /rent-bills/{rent_bill_id}/reissue:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: rent_bill_id
+        in: path
+        name: rent_bill_id
+        required: true
+        type: integer
+      - description: 重新开具已取消账单，金额单位为分
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/billing.BillAction'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-rentbill_Result'
+      security:
+      - BearerAuth: []
+      summary: 重新开具已取消账单
       tags:
       - rent_bill
   /roles:
@@ -1695,6 +3403,20 @@ paths:
       security:
       - BearerAuth: []
       summary: 给角色绑定权限组
+      tags:
+      - role
+  /roles/access:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-rbac_AccessResponse'
+      security:
+      - BearerAuth: []
+      summary: 获取当前账号的全局管理标识和按房源汇总的受托权限
       tags:
       - role
   /roles/batch:
@@ -1912,53 +3634,87 @@ paths:
   /rooms/{room_id}/meter-readings:
     get:
       parameters:
-      - description: 房间ID
+      - description: room_id
         in: path
         name: room_id
         required: true
         type: integer
-      - description: 抄表月份 YYYY-MM
-        in: query
-        name: period_month
+      - in: query
+        name: kind
+        type: string
+      - in: query
+        name: scheduled_date
         required: true
         type: string
+      - in: query
+        minimum: 1
+        name: tenant_id
+        type: integer
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ginutils.Ret-meterreading_RoomMonthReadingsResponse'
+            $ref: '#/definitions/ginutils.Ret-billing_ReadingSlot'
       security:
       - BearerAuth: []
-      summary: 获取房间月度抄表状态
+      summary: 读取单户指定结算日的表底和用量
       tags:
       - meter_reading
     put:
       consumes:
       - application/json
       parameters:
-      - description: 房间ID
+      - description: room_id
         in: path
         name: room_id
         required: true
         type: integer
-      - description: 房间月度抄表
+      - description: 确认交接读数或月度抄表更正，金额单位为分
         in: body
         name: request
         required: true
         schema:
-          $ref: '#/definitions/meterreading.SaveRoomMonthCommand'
+          $ref: '#/definitions/billing.ReadingCommand'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ginutils.Ret-meterreading_RoomMonthReadingsResponse'
+            $ref: '#/definitions/ginutils.Ret-rentbill_Result'
       security:
       - BearerAuth: []
-      summary: 保存房间月度抄表
+      summary: 确认交接读数或月度抄表更正
+      tags:
+      - meter_reading
+  /rooms/{room_id}/meter-readings/preview:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: room_id
+        in: path
+        name: room_id
+        required: true
+        type: integer
+      - description: 预览抄表和补录影响，金额单位为分
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/billing.ReadingCommand'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-billing_ReadingPreview'
+      security:
+      - BearerAuth: []
+      summary: 预览抄表和补录影响
       tags:
       - meter_reading
   /rooms/{room_id}/rent-bills:
@@ -1969,6 +3725,22 @@ paths:
         name: room_id
         required: true
         type: integer
+      - description: 租约 ID
+        in: query
+        name: tenant_id
+        type: integer
+      - description: 计划结算起日
+        in: query
+        name: from_date
+        type: string
+      - description: 计划结算止日
+        in: query
+        name: to_date
+        type: string
+      - description: 费用类别
+        in: query
+        name: fee_kind
+        type: string
       - description: 账单月份 YYYY-MM
         in: query
         name: period_month
@@ -1995,35 +3767,6 @@ paths:
       security:
       - BearerAuth: []
       summary: 获取房间账单列表
-      tags:
-      - rent_bill
-  /rooms/{room_id}/rent-bills/generate:
-    post:
-      consumes:
-      - application/json
-      description: 按已绑定项目计算抄表费与每月固定费；固定项无需抄表。未收款账单重新生成会替换金额及快照，已收款或取消账单跳过。
-      parameters:
-      - description: 房间ID
-        in: path
-        name: room_id
-        required: true
-        type: integer
-      - description: 生成账单参数
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/rentbill.GenerateRoomRentBillCommand'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/ginutils.Ret-rentbill_GeneratedRentBillsResponse'
-      security:
-      - BearerAuth: []
-      summary: 生成房间月度账单
       tags:
       - rent_bill
   /units:
@@ -2101,7 +3844,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ginutils.Ret-unit_UnitResponse'
+            $ref: '#/definitions/ginutils.Ret-unit_UnitListResponse'
       security:
       - BearerAuth: []
       summary: 获取单元详情
@@ -2230,32 +3973,63 @@ paths:
   /units/{unit_id}/meter-readings:
     get:
       parameters:
-      - description: 单元ID
+      - description: unit_id
         in: path
         name: unit_id
         required: true
         type: integer
-      - description: 抄表月份 YYYY-MM
-        in: query
-        name: period_month
-        required: true
+      - in: query
+        name: from_date
         type: string
-      - description: 是否包含空房（含所选月份未录入的空房），默认 false
-        in: query
+      - in: query
         name: include_vacant_records
         type: boolean
+      - in: query
+        name: period_month
+        type: string
+      - in: query
+        name: to_date
+        type: string
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ginutils.Ret-meterreading_UnitMonthReadingsResponse'
+            $ref: '#/definitions/ginutils.Ret-billing_Readings'
       security:
       - BearerAuth: []
-      summary: 获取单元月度抄表汇总
+      summary: 查询每户的交接与月度抄表任务
       tags:
       - meter_reading
+  /units/{unit_id}/payments:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: unit_id
+        in: path
+        name: unit_id
+        required: true
+        type: integer
+      - description: 登记分笔收款、分配或押金处理，金额单位为分
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/billing.PaymentCommand'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-rentbill_Result'
+      security:
+      - BearerAuth: []
+      summary: 登记分笔收款、分配或押金处理
+      tags:
+      - rent_bill
   /units/{unit_id}/rent-bills:
     get:
       parameters:
@@ -2264,6 +4038,22 @@ paths:
         name: unit_id
         required: true
         type: integer
+      - description: 租约 ID
+        in: query
+        name: tenant_id
+        type: integer
+      - description: 计划结算起日
+        in: query
+        name: from_date
+        type: string
+      - description: 计划结算止日
+        in: query
+        name: to_date
+        type: string
+      - description: 费用类别
+        in: query
+        name: fee_kind
+        type: string
       - description: 账单月份 YYYY-MM
         in: query
         name: period_month
@@ -2296,29 +4086,118 @@ paths:
     post:
       consumes:
       - application/json
-      description: 为当前已出租房间生成账单，自动计入已绑定的每月固定费；固定项无需抄表。
       parameters:
-      - description: 单元ID
+      - description: unit_id
         in: path
         name: unit_id
         required: true
         type: integer
-      - description: 生成账单参数
+      - description: 按选中租约与结算日分户开单，金额单位为分
         in: body
         name: request
         required: true
         schema:
-          $ref: '#/definitions/rentbill.GenerateUnitRentBillsCommand'
+          $ref: '#/definitions/billing.GenerateCommand'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ginutils.Ret-rentbill_GeneratedRentBillsResponse'
+            $ref: '#/definitions/ginutils.Ret-array_billing_IssueResult'
       security:
       - BearerAuth: []
-      summary: 批量生成单元月度账单
+      summary: 按选中租约与结算日分户开单
+      tags:
+      - rent_bill
+  /units/{unit_id}/rent-bills/preview:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: unit_id
+        in: path
+        name: unit_id
+        required: true
+        type: integer
+      - description: 预览本期可出费用和缺项，金额单位为分
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/billing.BillQuery'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-array_billing_Due'
+      security:
+      - BearerAuth: []
+      summary: 预览本期可出费用和缺项
+      tags:
+      - rent_bill
+  /units/{unit_id}/rent-bills/summary:
+    get:
+      parameters:
+      - description: unit_id
+        in: path
+        name: unit_id
+        required: true
+        type: integer
+      - enum:
+        - RENT
+        - METER
+        - FIXED
+        in: query
+        name: fee_kind
+        type: string
+      - in: query
+        name: from_date
+        type: string
+      - in: query
+        minimum: 0
+        name: limit
+        type: integer
+      - in: query
+        minimum: 0
+        name: offset
+        type: integer
+      - in: query
+        name: period_month
+        type: string
+      - in: query
+        minimum: 0
+        name: room_id
+        type: integer
+      - enum:
+        - UNPAID
+        - PAID
+        - CANCELLED
+        - PARTIAL
+        - OVERDUE
+        - CREDIT
+        in: query
+        name: status
+        type: string
+      - in: query
+        minimum: 0
+        name: tenant_id
+        type: integer
+      - in: query
+        name: to_date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-billing_BillPage'
+      security:
+      - BearerAuth: []
+      summary: 按租约筛选并汇总应收、已结与余额
       tags:
       - rent_bill
   /units/{unit_id}/rooms:
@@ -2337,6 +4216,10 @@ paths:
         in: query
         name: offset
         type: integer
+      - description: 房号关键字
+        in: query
+        name: room_no
+        type: string
       - description: 房型ID
         in: query
         name: room_type_id
@@ -2384,6 +4267,297 @@ paths:
       summary: 在单元下创建房间
       tags:
       - room
+  /units/{unit_id}/tenants:
+    get:
+      parameters:
+      - description: 房源ID
+        in: path
+        name: unit_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-array_tenant_Response'
+      security:
+      - BearerAuth: []
+      summary: 获取租客与历史租约
+      tags:
+      - tenant
+    post:
+      consumes:
+      - application/json
+      description: 租客姓名和联系电话均为选填，可在入住后补录。
+      parameters:
+      - description: 房源ID
+        in: path
+        name: unit_id
+        required: true
+        type: integer
+      - description: 租约信息，金额以分为单位，日期为 YYYY-MM-DD
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/tenant.CreateCommand'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-tenant_Response'
+      security:
+      - BearerAuth: []
+      summary: 登记入住并同步房态
+      tags:
+      - tenant
+  /units/{unit_id}/tenants/{tenant_id}:
+    get:
+      parameters:
+      - description: 房源ID
+        in: path
+        name: unit_id
+        required: true
+        type: integer
+      - description: 租客ID
+        in: path
+        name: tenant_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-tenant_Response'
+      security:
+      - BearerAuth: []
+      summary: 查看租客及租约详情
+      tags:
+      - tenant
+    put:
+      consumes:
+      - application/json
+      description: 租客姓名和联系电话均为选填，留空或省略对应字段会清空原值。
+      parameters:
+      - description: 房源ID
+        in: path
+        name: unit_id
+        required: true
+        type: integer
+      - description: 租客ID
+        in: path
+        name: tenant_id
+        required: true
+        type: integer
+      - description: 租约信息，金额以分为单位，日期为 YYYY-MM-DD
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/tenant.UpdateCommand'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-tenant_Response'
+      security:
+      - BearerAuth: []
+      summary: 更新租客姓名、电话和备注
+      tags:
+      - tenant
+  /units/{unit_id}/tenants/{tenant_id}/account:
+    get:
+      parameters:
+      - description: unit_id
+        in: path
+        name: unit_id
+        required: true
+        type: integer
+      - description: tenant_id
+        in: path
+        name: tenant_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-billing_Account'
+      security:
+      - BearerAuth: []
+      summary: 查看单份租约账单、收款与结算记录
+      tags:
+      - rent_bill
+  /units/{unit_id}/tenants/{tenant_id}/checkout:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: unit_id
+        in: path
+        name: unit_id
+        required: true
+        type: integer
+      - description: tenant_id
+        in: path
+        name: tenant_id
+        required: true
+        type: integer
+      - description: 确认退租交接或继续处理原租约结算，金额单位为分
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/billing.CheckoutCommand'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-rentbill_Result'
+      security:
+      - BearerAuth: []
+      summary: 确认退租交接或继续处理原租约结算
+      tags:
+      - tenant
+  /units/{unit_id}/tenants/{tenant_id}/checkout/preview:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: unit_id
+        in: path
+        name: unit_id
+        required: true
+        type: integer
+      - description: tenant_id
+        in: path
+        name: tenant_id
+        required: true
+        type: integer
+      - description: 预览退租费用、抵扣及应退金额，金额单位为分
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/billing.CheckoutCommand'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-billing_CheckoutPreview'
+      security:
+      - BearerAuth: []
+      summary: 预览退租费用、抵扣及应退金额
+      tags:
+      - tenant
+  /units/{unit_id}/tenants/{tenant_id}/renew:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 房源ID
+        in: path
+        name: unit_id
+        required: true
+        type: integer
+      - description: 租客ID
+        in: path
+        name: tenant_id
+        required: true
+        type: integer
+      - description: 租约信息，金额以分为单位，日期为 YYYY-MM-DD
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/tenant.RenewCommand'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-tenant_Response'
+      security:
+      - BearerAuth: []
+      summary: 续租并保留原有租期和租金
+      tags:
+      - tenant
+  /units/{unit_id}/tenants/{tenant_id}/terms:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 房源ID
+        in: path
+        name: unit_id
+        required: true
+        type: integer
+      - description: 租约ID
+        in: path
+        name: tenant_id
+        required: true
+        type: integer
+      - description: 租约版本、生效日、调整原因及试算摘要
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/tenant.RenewCommand'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-tenant_Response'
+      security:
+      - BearerAuth: []
+      summary: 调整租约价格、付款周期或收费项，保留到期日和押金
+      tags:
+      - tenant
+  /units/{unit_id}/tenants/preview:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 房源ID
+        in: path
+        name: unit_id
+        required: true
+        type: integer
+      - description: 租约与押付方式
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/tenant.PreviewCommand'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ginutils.Ret-tenant_Preview'
+      security:
+      - BearerAuth: []
+      summary: 试算入住、续约或调价后的押金、预收租金和每月费用
+      tags:
+      - tenant
 securityDefinitions:
   BearerAuth:
     in: header

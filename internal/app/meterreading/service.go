@@ -60,7 +60,32 @@ func (s *Service) GetRoomMonthReadings(
 	if err != nil {
 		return nil, err
 	}
-	return s.buildRoomMonthReadings(ctx, unit.AccountID, room, periodMonth)
+	view, err := s.buildRoomMonthReadings(ctx, unit.AccountID, room, periodMonth)
+	if err != nil {
+		return nil, err
+	}
+	// 仅在单房录入界面允许修正首次表底，已存在前期读数时由系统带入。
+	for _, line := range view.Readings {
+		if line.MeterItem.CalcType != domainmeteritem.CalcTypeDifference {
+			continue
+		}
+		if !line.IsRecorded {
+			line.CanEditBaseline = line.PreviousReading == nil
+			continue
+		}
+		_, err := s.repo.GetLatestBeforePeriod(
+			ctx,
+			unit.AccountID,
+			room.ID,
+			line.MeterItem.ID,
+			periodMonth,
+		)
+		if err != nil && !errors.Is(err, domainmeterreading.ErrNotFound) {
+			return nil, err
+		}
+		line.CanEditBaseline = errors.Is(err, domainmeterreading.ErrNotFound)
+	}
+	return view, nil
 }
 
 // SaveRoomMonthReadings 保存房间某个月的一组抄表记录。
@@ -99,6 +124,9 @@ func (s *Service) SaveRoomMonthReadings(
 			return nil, domainmeterreading.ErrDuplicateMeterItem
 		}
 		seen[input.MeterItemID] = struct{}{}
+		if input.CurrentReading == nil {
+			return nil, domainmeterreading.ErrInvalidCurrentReading
+		}
 
 		item := itemByID[input.MeterItemID]
 		if item == nil {
@@ -129,7 +157,7 @@ func (s *Service) SaveRoomMonthReadings(
 			MeterItemID:     input.MeterItemID,
 			PeriodMonth:     periodMonth,
 			PreviousReading: previousReading,
-			CurrentReading:  input.CurrentReading,
+			CurrentReading:  *input.CurrentReading,
 			ReadingTime:     readingTime,
 			ReaderID:        &accountID,
 			Source:          domainmeterreading.SourceManual,
@@ -141,10 +169,13 @@ func (s *Service) SaveRoomMonthReadings(
 		if err := reading.CalculateUsage(item.CalcType); err != nil {
 			return nil, err
 		}
+		if _, err := reading.CalculateFee(item.UnitPrice); err != nil {
+			return nil, err
+		}
 		readings = append(readings, reading)
 	}
 
-	if _, err := s.repo.SaveRoomMonth(ctx, unit.AccountID, readings); err != nil {
+	if _, err := s.repo.SaveRoomMonth(ctx, unit.AccountID, unit.ID, readings); err != nil {
 		return nil, err
 	}
 	return s.buildRoomMonthReadings(ctx, unit.AccountID, room, periodMonth)

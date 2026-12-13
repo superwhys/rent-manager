@@ -1,13 +1,59 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useUnits } from '@/stores/units'
+import AppIcon from './AppIcon.vue'
+
 defineProps<{ title: string; description?: string }>()
+const route = useRoute()
+const router = useRouter()
+const { units, selectedUnitId, loading } = useUnits()
+const scopedPage = computed(() =>
+  ['rooms', 'tenants', 'bills', 'readings'].includes(String(route.name)),
+)
+
+const pickerValue = computed(() => {
+  if (!route.query.unit_id) return selectedUnitId.value
+  return units.value.find((unit) => unit.id === Number(route.query.unit_id))?.id
+})
+function changeUnit(id: number) {
+  if (!route.query.unit_id) {
+    selectedUnitId.value = id
+    return
+  }
+  void router.replace({
+    query: {
+      ...route.query,
+      unit_id: String(id),
+      room_id: undefined,
+      new: undefined,
+      generate: undefined,
+    },
+  })
+}
 </script>
 
 <template>
   <header class="page-heading">
-    <div>
+    <div class="heading-copy">
       <h1>{{ title }}</h1>
       <p v-if="description">{{ description }}</p>
     </div>
+    <el-select
+      v-if="scopedPage && units.length"
+      class="unit-picker"
+      :model-value="pickerValue"
+      :loading="loading"
+      aria-label="当前房源"
+      placeholder="选择房源"
+      filterable
+      @update:model-value="changeUnit"
+    >
+      <template #prefix><AppIcon name="building" :size="17" /></template>
+      <el-option v-for="unit in units" :key="unit.id" :value="unit.id" :label="unit.name">
+        {{ unit.name }}{{ unit.is_owner ? '' : ' · 受托' }}
+      </el-option>
+    </el-select>
     <div v-if="$slots.actions" class="page-actions">
       <slot name="actions" />
     </div>
@@ -17,36 +63,65 @@ defineProps<{ title: string; description?: string }>()
 <style scoped>
 .page-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 1.5rem;
-  margin-bottom: 2rem;
+  gap: 1.12rem;
+  margin-bottom: 1.65rem;
 }
-h1 {
-  font-size: 1.9rem;
-  font-weight: 650;
-  line-height: 1.3;
-  letter-spacing: -0.04em;
+.heading-copy {
+  min-width: 0;
 }
-p {
+.heading-copy p {
+  margin-top: 0.42rem;
+  font-size: 0.9rem;
   color: var(--text-secondary);
-  margin-top: 0.5rem;
-  font-size: 0.875rem;
 }
 .page-actions {
+  margin-left: auto;
   display: flex;
-  gap: 0.65rem;
+  align-items: center;
+  gap: 0.75rem;
   flex-wrap: wrap;
-  flex-shrink: 0;
 }
-@media (max-width: 640px) {
+.unit-picker {
+  width: clamp(11rem, 21vw, 18rem);
+}
+.unit-picker :deep(.el-select__wrapper) {
+  background: var(--glass);
+  border-radius: 1.5rem;
+}
+.unit-picker :deep(.el-select__prefix) {
+  color: var(--accent);
+}
+@media (max-width: 790px) {
   .page-heading {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 1rem;
+    gap: 0.9rem;
+    margin-bottom: 1.25rem;
   }
-  h1 {
-    font-size: 1.65rem;
+  .page-actions {
+    gap: 0.5rem;
+  }
+  .unit-picker {
+    width: 100%;
+    order: 3;
+  }
+  .unit-picker :deep(.el-select__wrapper) {
+    border-radius: 0.9rem;
+  }
+}
+@media (max-width: 360px) {
+  .heading-copy p {
+    font-size: 0.75rem;
+  }
+  .page-heading {
+    column-gap: 0.6rem;
+  }
+}
+@media (max-width: 440px) {
+  .page-actions :deep(.el-button),
+  .page-actions :deep(.btn) {
+    padding-inline: 0.82rem;
+    font-size: 0.88rem;
   }
 }
 </style>

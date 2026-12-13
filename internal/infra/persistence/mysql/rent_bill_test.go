@@ -182,7 +182,7 @@ func TestRentBillRepositorySaveGeneratedBillsTransaction(t *testing.T) {
 			MeterReadings: readings,
 		})
 	}
-	result, err := repo.SaveGeneratedBills(ctx, owner, generated)
+	result, err := repo.SaveGeneratedBills(ctx, owner, room.UnitID, generated)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +232,7 @@ func TestRentBillRepositorySaveGeneratedBillsTransaction(t *testing.T) {
 	if _, err := repo.SaveGeneratedBills(
 		ctx,
 		owner,
+		room.UnitID,
 		[]*domainrentbill.RentBill{&updated, &added},
 	); !errors.Is(
 		err,
@@ -258,11 +259,73 @@ func TestRentBillRepositorySaveGeneratedBillsTransaction(t *testing.T) {
 	if _, err := repo.SaveGeneratedBills(
 		ctx,
 		owner,
+		room.UnitID,
 		nil,
 	); !errors.Is(
 		err,
 		domainrentbill.ErrBillsRequired,
 	) {
 		t.Fatalf("empty generated save error = %v", err)
+	}
+}
+
+func TestSetStatusDoesNotOverwriteRegeneratedOrSettledBills(t *testing.T) {
+	db := newTestDB(t)
+	ctx := t.Context()
+	owner := testAccountID("owner")
+	repo := NewRentBillRepository(db)
+	room := createBillingTestRoom(t, db, query.Use(db), owner, "A", nil)
+	bill, err := repo.Create(
+		ctx,
+		owner,
+		&domainrentbill.RentBill{
+			RoomID:      room.ID,
+			PeriodMonth: "2026-12",
+			TotalAmount: 120000,
+			BaseRent:    120000,
+			Status:      domainrentbill.StatusUnpaid,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paid, cancelled := *bill, *bill
+	if err := paid.MarkPaid(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := cancelled.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+	bill.BaseRent, bill.TotalAmount = 130000, 130000
+	if _, err := repo.SaveGeneratedBills(
+		ctx,
+		owner,
+		room.UnitID,
+		[]*domainrentbill.RentBill{bill},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.SetStatus(ctx, owner, &paid); !errors.Is(err, domainrentbill.ErrBillChanged) {
+		t.Fatal(err)
+	}
+	paid.TotalAmount = 130000
+	got, err := repo.SetStatus(ctx, owner, &paid)
+	if err != nil || got.BaseRent != 130000 || got.Status != domainrentbill.StatusPaid {
+		t.Fatalf("payment: %+v %v", got, err)
+	}
+	cancelled.TotalAmount = 130000
+	if _, err := repo.SetStatus(
+		ctx,
+		owner,
+		&cancelled,
+	); !errors.Is(
+		err,
+		domainrentbill.ErrBillChanged,
+	) {
+		t.Fatal(err)
+	}
+	final, err := repo.Get(ctx, owner, bill.ID)
+	if err != nil || final.PaidAt == nil || final.Status != domainrentbill.StatusPaid {
+		t.Fatalf("stale cancel changed bill: %+v %v", final, err)
 	}
 }

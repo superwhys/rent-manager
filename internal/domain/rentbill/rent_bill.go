@@ -7,7 +7,27 @@ import (
 	domainmeteritem "github.com/superwhys/rent-manager/internal/domain/meteritem"
 )
 
+type FollowUp struct {
+	ActorID string    `json:"actor_id"`
+	Date    string    `json:"date"`
+	At      time.Time `json:"at"`
+	Note    string    `json:"note"`
+}
+
 type RentBill struct {
+	PaymentMonths int
+	FollowUps     []FollowUp
+	TenantID      int
+	RoomNo        string
+	Version       int
+	ScheduledDate string
+	DueDate       string
+	NotifiedDate  string
+	ReplacesID    int
+	FollowUpDate  string
+	FollowUp      string
+	Settled       int
+	Items         []*BillItem
 	ID            int
 	RoomID        int
 	PeriodMonth   string

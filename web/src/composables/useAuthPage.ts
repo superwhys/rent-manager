@@ -19,7 +19,7 @@ export function useAuthPage() {
     restoreError.value = ''
     try {
       await auth.initialize()
-      if (!signal.aborted && auth.isAuthenticated.value)
+      if (!signal.aborted && auth.isAuthenticated.value && route.name !== 'reset-password')
         await router.replace(redirect.value)
     } catch (cause) {
       if (!signal.aborted) restoreError.value = errorMessage(cause)

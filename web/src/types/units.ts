@@ -12,7 +12,6 @@ export interface Unit {
   access_type: 'owned' | 'granted' | ''
   is_owner: boolean
   default_meter_items?: UnitMeterItem[]
-  json_extend?: { meter_reading_day: number }
   room_count?: number
   rented_count?: number
   monthly_rent_amount?: string
@@ -26,7 +25,6 @@ export interface UnitInput {
   city: string
   province: string
   default_meter_item_ids: number[]
-  json_extend: { meter_reading_day: number }
 }
 
 export type UnitScope = 'all' | 'owned' | 'granted'

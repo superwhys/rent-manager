@@ -1,75 +1,94 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, shallowRef } from 'vue'
 import { getHomeSummary } from '@/api/home'
 import type { HomeSummary } from '@/types/home'
 import { useUnits } from '@/stores/units'
 import AppIcon from '@/components/common/AppIcon.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import AsyncState from '@/components/common/AsyncState.vue'
-import { errorMessage } from '@/utils/format'
+import TaskListDialog from '@/components/reports/TaskListDialog.vue'
+import { groupedTasks, taskRoute } from '@/utils/tasks'
+import IncomeChart from '@/components/reports/IncomeChart.vue'
+import OccupancyPanel from '@/components/reports/OccupancyPanel.vue'
+import { errorMessage, formatMoney } from '@/utils/format'
 
-const data = ref<HomeSummary>()
-const loading = ref(true)
-const error = ref('')
-const {
-  units,
-  loading: unitsLoading,
-  error: unitsError,
-  loadUnits,
-  setSelectedUnit,
-} = useUnits()
+const data = shallowRef<HomeSummary>()
+const loading = shallowRef(true)
+const error = shallowRef('')
+const { units, loadUnits, can, loadAccess, selectedUnit } = useUnits()
 const today = new Date().toLocaleDateString('zh-CN', {
+  year: 'numeric',
   month: 'long',
   day: 'numeric',
   weekday: 'long',
+  timeZone: 'Asia/Shanghai',
 })
-const occupancy = computed(() => {
-  const summary = data.value?.building_room_summary
-  return summary?.room_count
-    ? Math.round((summary.rented_room_count / summary.room_count) * 100)
-    : 0
-})
-const stats = computed(() => {
-  if (!data.value) return []
-  const summary = data.value.building_room_summary
-  return [
+const period = computed(() => data.value?.report.months.slice(-1)[0])
+const shortcuts = computed(() => {
+  const options = [
+    { to: '/properties?new=1', label: '添加房源', icon: 'building', permission: '' },
+    { to: '/rooms?new=1', label: '新增房间', icon: 'door', permission: 'room.manage' },
+    { to: '/tenants?new=1', label: '登记入住', icon: 'person', permission: 'tenant.manage' },
+    { to: '/utilities', label: '录入读数', icon: 'meter', permission: 'meter_reading.manage' },
     {
-      label: '管理房源',
-      value: summary.building_count,
-      unit: '栋',
-      icon: 'building',
-      color: 'green',
-      note: '自有及获授权房源',
-    },
-    {
-      label: '房间总数',
-      value: summary.room_count,
-      unit: '间',
-      icon: 'home',
-      color: 'blue',
-      note: '所有房源的房间',
-    },
-    {
-      label: '已出租',
-      value: summary.rented_room_count,
-      unit: '间',
-      icon: 'check',
-      color: 'purple',
-      note: `当前出租率 ${occupancy.value}%`,
-    },
-    {
-      label: '空置房间',
-      value: summary.vacant_room_count,
-      unit: '间',
-      icon: 'grid',
-      color: 'orange',
-      note: '可安排新的入住',
+      to: '/bills?generate=1',
+      label: '生成账单',
+      icon: 'receipt',
+      permission: 'rent_bill.manage',
     },
   ]
+  return options.flatMap((item) => {
+    if (!item.permission) return [item]
+    const unit = [selectedUnit.value, ...units.value].find(
+      (u) =>
+        u &&
+        can(item.permission, u) &&
+        can(item.permission.replace('.manage', '.view'), u) &&
+        (item.permission !== 'tenant.manage' || can('room.view', u)),
+    )
+    if (!unit) return []
+    return [{ ...item, to: item.to + (item.to.includes('?') ? '&' : '?') + 'unit_id=' + unit.id }]
+  })
 })
-async function load() {
-  if (!loading.value) loading.value = true
+const tasks = computed(() => {
+  if (!data.value) return []
+  return groupedTasks(data.value.tasks.rows).map(({ first: row, rows }, index) => ({
+    key: row.tenant_id + '-' + index,
+    name: row.unit_name + ' · ' + (row.room_no || '房间 #' + row.room_id),
+    icon:
+      row.kind === 'expiry'
+        ? 'users'
+        : row.kind === 'read'
+          ? 'meter'
+          : row.kind === 'issue'
+            ? 'receipt'
+            : 'wallet',
+    tone: row.overdue_days ? 'orange' : row.kind === 'read' ? 'blue' : 'green',
+    text: `${row.date} · ${row.description}${row.amount == null ? '' : ' · ' + formatMoney(row.amount)}${rows.length > 1 ? ' · 另有 ' + (rows.length - 1) + ' 项' : ''}`,
+    to: taskRoute(row),
+  }))
+})
+const taskKind = shallowRef<string>()
+function unitRoute(unit: (typeof units.value)[number]) {
+  const path = can('room.view', unit)
+    ? '/rooms'
+    : can('meter_reading.view', unit)
+      ? '/utilities'
+      : can('rent_bill.view', unit)
+        ? '/bills'
+        : can('tenant.view', unit)
+          ? '/tenants'
+          : '/properties'
+  return { path, query: { unit_id: unit.id } }
+}
+
+async function load(refresh = false) {
+  loading.value = true
   error.value = ''
+  if (refresh) {
+    void loadUnits()
+    void loadAccess()
+  }
   try {
     data.value = await getHomeSummary()
   } catch (cause) {
@@ -78,743 +97,405 @@ async function load() {
     loading.value = false
   }
 }
-onMounted(load)
+onMounted(() => load())
 </script>
 
 <template>
-  <PageHeader
-    title="每一处日常，尽在掌握。"
-    :description="`${today} · 欢迎回到你的租赁工作台`"
-  >
+  <PageHeader title="经营概览" :description="today">
     <template #actions>
-      <el-button
-        class="overview-refresh"
-        :loading="loading"
+      <button
+        class="icon-button refresh"
+        :disabled="loading"
         aria-label="刷新经营概览"
-        @click="load"
+        @click="load(true)"
       >
-        <AppIcon name="refresh" :size="15" />
-        <span>刷新</span>
-      </el-button>
-      <RouterLink class="btn btn-primary" to="/properties"
-        ><AppIcon name="plus" :size="17" /> 管理房源</RouterLink
-      >
+        <AppIcon name="refresh" :size="18" />
+      </button>
+      <el-dropdown trigger="click" placement="bottom-end">
+        <button class="btn btn-primary"><AppIcon name="plus" :size="18" />新建</button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item v-for="item in shortcuts" :key="item.to">
+              <RouterLink :to="item.to" class="shortcut"
+                ><AppIcon :name="item.icon" :size="18" />{{ item.label }}</RouterLink
+              >
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
     </template>
   </PageHeader>
   <AsyncState
     :loading="loading"
-    :has-content="!!data"
     :error="error"
+    :has-content="!!data"
     loading-layout="dashboard"
-    @retry="load"
+    @retry="load(true)"
   >
-    <template v-if="data">
-      <div class="stat-grid">
-        <article
-          v-for="stat in stats"
-          :key="stat.label"
-          class="stat-card panel"
-        >
-          <div class="stat-top">
-            <span>{{ stat.label }}</span
-            ><span class="stat-icon" :class="stat.color"
-              ><AppIcon :name="stat.icon" :size="19"
-            /></span>
-          </div>
-          <div class="stat-value">
-            {{ stat.value }}<small>{{ stat.unit }}</small>
-          </div>
-          <p>{{ stat.note }}</p>
-        </article>
-      </div>
-      <div class="overview-middle">
-        <section class="income-card">
-          <div class="income-heading">
-            <span><AppIcon name="wallet" :size="18" /> 本月已收款</span
-            ><span class="income-month">{{ data.current_month }}</span>
-          </div>
-          <div class="income-amount">
-            <span>¥</span>{{ data.income_amount
-            }}<small>{{ data.income_decimal }}</small>
-          </div>
-          <p class="growth">
-            较上月 <strong>{{ data.monthly_growth }}</strong
-            ><span>以已收款账单为准</span>
-          </p>
-          <div class="income-footer">
-            <span>把账目理清，给生活留白。</span
-            ><RouterLink to="/bills"
-              >查看账单 <AppIcon name="arrow-right" :size="17"
-            /></RouterLink>
-          </div>
-        </section>
-        <section class="panel occupancy-card">
-          <div class="section-title">
-            <h2>出租情况</h2>
-            <span class="muted">当前</span>
-          </div>
-          <div class="occupancy-content">
-            <div
-              class="occupancy-ring"
-              :style="{ '--occupancy': `${occupancy}%` }"
-              role="img"
-              :aria-label="`出租率 ${occupancy}%`"
-            >
-              <div>
-                <strong>{{ occupancy }}<small>%</small></strong
-                ><span>出租率</span>
-              </div>
-            </div>
-            <div class="occupancy-legend">
-              <div>
-                <span class="legend-dot rented" />已出租<strong
-                  >{{ data.building_room_summary.rented_room_count
-                  }}<small>间</small></strong
-                >
-              </div>
-              <div>
-                <span class="legend-dot vacant" />空置中<strong
-                  >{{ data.building_room_summary.vacant_room_count
-                  }}<small>间</small></strong
-                >
-              </div>
-              <RouterLink to="/rooms"
-                >查看房间 <AppIcon name="chevron-right" :size="13"
-              /></RouterLink>
-            </div>
-          </div>
-        </section>
-      </div>
-      <div class="overview-bottom">
-        <section class="panel properties-panel">
-          <div class="section-title">
-            <h2>
-              我的房源 <span class="count-label">{{ units.length }}</span>
-            </h2>
-            <RouterLink to="/properties"
-              >全部房源 <AppIcon name="chevron-right" :size="14"
-            /></RouterLink>
-          </div>
-          <el-scrollbar
-            class="overview-scrollbar"
-            always
-            :tabindex="0"
-            role="region"
-            aria-label="我的房源列表"
+    <section
+      v-if="data && !data.building_room_summary.building_count"
+      class="panel getting-started"
+    >
+      <div class="intro-image" />
+      <div class="intro-copy stack">
+        <h2>添加第一处房源</h2>
+        <p class="muted">先录入楼栋和房间，再登记租约。按押付约定预收房租，水电每月结算。</p>
+        <div class="toolbar">
+          <RouterLink class="btn btn-primary" to="/properties?new=1"
+            ><AppIcon name="plus" />添加房源</RouterLink
           >
-            <AsyncState
-              :loading="unitsLoading"
-              :has-content="units.length > 0"
-              :error="unitsError"
-              :empty="units.length === 0"
-              empty-title="从你的第一处房源开始"
-              empty-description="添加楼栋后，就可以管理房间、记录抄表和生成账单。"
-              @retry="loadUnits"
-            >
-              <div class="property-list">
-                <RouterLink
-                  v-for="unit in units"
-                  :key="unit.id"
-                  class="property-row"
-                  to="/rooms"
-                  @click="setSelectedUnit(unit.id)"
-                >
-                  <span class="property-icon"
-                    ><AppIcon name="building" :size="25"
-                  /></span>
-                  <div class="property-description">
-                    <strong>{{ unit.name }}</strong
-                    ><span v-if="unit.address !== undefined"
-                      >{{ unit.province }} {{ unit.city }} ·
-                      {{ unit.address }}</span
-                    >
-                    <span v-else>详细资料未授权</span>
-                  </div>
-                  <div class="property-numbers">
-                    <strong
-                      >{{ unit.rented_count ?? '—'
-                      }}<span> / {{ unit.room_count ?? '—' }}</span></strong
-                    ><small>已出租 / 总房间</small>
-                  </div>
-                  <AppIcon name="chevron-right" :size="15" />
-                </RouterLink>
-              </div>
-            </AsyncState>
-          </el-scrollbar>
-        </section>
-        <section class="panel todo-panel">
-          <div class="section-title">
-            <h2>待办提醒</h2>
-            <span class="count-label">{{ data.todos.length }}</span>
-          </div>
-          <el-scrollbar
-            class="overview-scrollbar"
-            always
-            :tabindex="0"
-            role="region"
-            aria-label="待办提醒列表"
+          <RouterLink class="btn" to="/settings">查看协作账号 ID</RouterLink>
+        </div>
+      </div>
+    </section>
+    <div v-else-if="data" class="overview-grid">
+      <div v-if="data.tasks" class="daily">
+        <button class="panel" @click="taskKind = 'today'">
+          <span>今日应办</span><b>{{ data.tasks.today_count }} 户</b
+          ><small v-if="data.tasks.reading_units">今日 {{ data.tasks.today_missing }} 项待抄</small
+          ><small v-else>查看今天的安排</small>
+        </button>
+        <button v-if="data.report.unit_count" class="panel" @click="taskKind = 'unissued'">
+          <span>应出未出</span><b>{{ data.tasks.unissued }} 户</b><small>查看缺项与账期</small>
+        </button>
+        <button v-if="data.report.unit_count" class="panel" @click="taskKind = 'overdue'">
+          <span>全部逾期</span><b class="amount overdue">{{ formatMoney(data.tasks.overdue) }}</b
+          ><small
+            >{{ data.tasks.overdue_leases }} 户 {{ data.tasks.overdue_count }} 笔 · 最久
+            {{ data.tasks.longest }} 天</small
           >
-            <div v-if="!data.todos.length" class="todo-empty">
-              <AppIcon name="check" :size="28" />
-              <h3>今天，一切就绪</h3>
-              <p>暂时没有待处理事项。</p>
-            </div>
-            <div
-              v-for="(todo, index) in data.todos"
-              :key="`${todo.title}-${index}`"
-              class="todo-item"
-            >
-              <span class="todo-dot" />
-              <div>
-                <div class="todo-title">
-                  <h3>{{ todo.title }}</h3>
-                  <span>{{ todo.tag }}</span>
-                </div>
-                <p>{{ todo.description }}</p>
-              </div>
-            </div>
-          </el-scrollbar>
-          <RouterLink to="/bills" class="todo-action"
-            >前往账单管理 <AppIcon name="arrow-right" :size="16"
+        </button>
+        <button v-if="data.report.deposit_units" class="panel" @click="taskKind = 'checkout'">
+          <span>保管押金</span><b class="amount">{{ formatMoney(data.tasks.deposits) }}</b
+          ><small
+            >退租未结 {{ data.tasks.pending_count }} 户 · 待退
+            {{ formatMoney(data.tasks.pending_refund) }}</small
+          >
+        </button>
+      </div>
+      <section v-if="period && data.report.unit_count" class="panel income">
+        <div class="between">
+          <h2>本月净到账</h2>
+          <RouterLink class="text-link" to="/reports"
+            >经营报表 <AppIcon name="chevron-right" :size="15"
           /></RouterLink>
-        </section>
-      </div>
-      <section class="quick-actions">
-        <span>快捷操作</span
-        ><RouterLink to="/rooms"
-          ><AppIcon name="home" :size="17" />管理房间</RouterLink
-        ><RouterLink to="/utilities"
-          ><AppIcon name="droplet" :size="17" />录入抄表</RouterLink
-        ><RouterLink to="/bills"
-          ><AppIcon name="wallet" :size="17" />生成账单</RouterLink
-        ><RouterLink to="/users"
-          ><AppIcon name="shield" :size="17" />管理授权</RouterLink
-        >
+        </div>
+        <div class="income-value amount">
+          <span>¥</span>{{ data.income_amount }}<small>{{ data.income_decimal }}</small>
+        </div>
+        <div class="between income-comparison">
+          <span
+            >较上月
+            <b :class="{ down: data.monthly_growth.startsWith('-') }">{{
+              data.monthly_growth
+            }}</b></span
+          >
+          <span
+            >本期待收 <strong>{{ formatMoney(period.unpaid) }}</strong></span
+          >
+        </div>
+        <p v-if="period" class="hint">
+          实收 {{ formatMoney(period.income) }} · 退款 {{ formatMoney(period.refunded) }}
+        </p>
+        <IncomeChart :months="data.report.months.slice(-6)" />
       </section>
-    </template>
+      <OccupancyPanel
+        v-if="data.room_unit_count"
+        :counts="data.building_room_summary"
+        :visible="data.room_unit_count"
+      />
+      <section class="panel tasks">
+        <div class="section-heading">
+          <h2>
+            待办事项
+            <span v-if="tasks.length" class="badge">{{ data.tasks.total }}</span>
+          </h2>
+          <button class="text-link" @click="taskKind = ''">
+            查看全部<template v-if="data.tasks.total > data.tasks.rows.length">
+              · 另有 {{ data.tasks.total - data.tasks.rows.length }} 条</template
+            >
+          </button>
+        </div>
+        <button
+          v-if="data.lease_alerts.length"
+          class="text-link expiry-link"
+          @click="taskKind = 'expiry'"
+        >
+          {{ data.lease_alerts.reduce((n, r) => n + r.count, 0) }} 份租约已到期或将在 30 天内到期
+        </button>
+        <el-scrollbar v-if="tasks.length" max-height="21rem" :tabindex="0" aria-label="待办事项">
+          <RouterLink
+            v-for="task in tasks"
+            :key="task.key"
+            :to="task.to"
+            class="overview-row pressable"
+          >
+            <span class="symbol" :class="'tone-' + task.tone"><AppIcon :name="task.icon" /></span>
+            <span class="row-copy"
+              ><strong>{{ task.name }}</strong
+              ><small>{{ task.text }}</small></span
+            >
+            <AppIcon class="muted" name="chevron-right" :size="16" />
+          </RouterLink>
+        </el-scrollbar>
+        <div v-else class="clear-state">
+          <span class="symbol tone-green"><AppIcon name="check" :size="25" /></span>
+          <strong>当前没有待办</strong>
+          <span class="hint">未完成的抄表、出账、收款和到期租约会显示在这里。</span>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="section-heading">
+          <h2>我的房源</h2>
+          <RouterLink class="text-link" to="/properties"
+            >查看全部 <AppIcon name="chevron-right" :size="15"
+          /></RouterLink>
+        </div>
+        <el-scrollbar max-height="21rem" :tabindex="0" aria-label="我的房源">
+          <RouterLink
+            v-for="(unit, i) in units"
+            :key="unit.id"
+            :to="unitRoute(unit)"
+            class="overview-row pressable"
+          >
+            <span class="symbol" :class="['tone-blue', 'tone-purple', 'tone-green'][i % 3]"
+              ><AppIcon name="building"
+            /></span>
+            <span class="row-copy"
+              ><strong>{{ unit.name }}</strong>
+              <small v-if="unit.room_count !== undefined"
+                >已租 {{ unit.rented_count }} / {{ unit.room_count }} 间</small
+              >
+              <small v-else>受托房源</small>
+            </span>
+            <span v-if="unit.current_month_received_amount !== undefined" class="unit-income">
+              <strong class="amount">{{ formatMoney(unit.current_month_received_amount) }}</strong
+              ><small>本月净到账</small>
+            </span>
+            <AppIcon v-else name="chevron-right" :size="16" />
+          </RouterLink>
+        </el-scrollbar>
+      </section>
+    </div>
   </AsyncState>
+  <TaskListDialog
+    v-if="taskKind !== undefined"
+    :initial-kind="taskKind"
+    @close="taskKind = undefined"
+  />
 </template>
 
 <style scoped>
-.overview-refresh :deep(> span) {
-  gap: 0.5rem;
-}
-.stat-grid {
+.daily {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1.2rem;
-  margin-bottom: 1.5rem;
-}
-.stat-card {
-  margin: 0;
-  padding: 1.3rem 1.4rem;
-}
-.stat-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  color: var(--text-secondary);
-  font-size: 0.83rem;
-}
-.stat-icon {
-  height: 34px;
-  width: 34px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-}
-.green {
-  background: #edf6f0;
-  color: #508d6b;
-}
-.blue {
-  background: #edf3fa;
-  color: #6a90b6;
-}
-.purple {
-  background: #f1eff8;
-  color: #9985bf;
-}
-.orange {
-  background: #fdf3e8;
-  color: #c6a06a;
-}
-.stat-value {
-  font-size: 2.35rem;
-  font-weight: 600;
-  letter-spacing: -0.04em;
-  margin: 0.5rem 0 0.3rem;
-  font-variant-numeric: tabular-nums;
-}
-.stat-value small {
-  font-size: 0.8rem;
-  color: #8d979a;
-  margin-left: 0.6rem;
-  font-weight: 400;
-}
-.stat-card p {
-  font-size: 0.74rem;
-  color: #909b9f;
-}
-.overview-middle {
-  display: grid;
-  grid-template-columns: 1.25fr 1fr;
-  gap: 1.5rem;
-  margin-bottom: 1.5rem;
-}
-.income-card {
-  padding: 1.65rem 1.8rem 0;
-  background: #eaf3ef;
-  border: 1px solid #e0ece5;
-  border-radius: 16px;
-  color: #2d5944;
-  position: relative;
-  overflow: hidden;
-}
-.income-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  grid-column: 1/-1;
   gap: 1rem;
-  font-size: 0.86rem;
 }
-.income-heading > span:first-child {
+.daily button {
+  display: grid;
+  gap: 0.5rem;
+  text-align: left;
+  min-width: 0;
+  padding: 1.15rem;
+  transition: background 0.2s;
+}
+.daily button:hover {
+  background: var(--accent-soft);
+}
+.daily b {
+  font-size: clamp(1.1rem, 1.65vw, 1.38rem);
+  overflow-wrap: anywhere;
+}
+.daily span,
+.daily small {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+.daily .overdue {
+  color: var(--orange);
+}
+@media (max-width: 640px) {
+  .daily {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+  .daily button {
+    padding: 0.92rem;
+  }
+}
+
+.refresh {
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.shortcut {
   display: flex;
   align-items: center;
   gap: 0.7rem;
+  min-width: 8rem;
+  min-height: 2rem;
 }
-.income-month {
-  border: 1px solid #d6e4dc;
-  border-radius: 5px;
-  padding: 0.15rem 0.5rem;
-  font-size: 0.7rem;
-  color: #789583;
+.shortcut svg {
+  color: var(--accent);
 }
-.income-amount {
-  font-size: clamp(2.5rem, 4vw, 3.3rem);
-  line-height: 1.25;
-  letter-spacing: -0.035em;
-  font-weight: 550;
-  margin: 1.2rem 0 0.6rem;
-  font-variant-numeric: tabular-nums;
+.overview-grid {
+  display: grid;
+  gap: 1.35rem;
+  grid-template-columns: minmax(0, 1.35fr) minmax(21rem, 1fr);
 }
-.income-amount > span {
-  font-size: 1.6rem;
-  margin-right: 0.6rem;
-  font-weight: 400;
-  color: #719c83;
-}
-.income-amount small {
-  font-size: 1.8rem;
-  color: #6d947e;
-  font-weight: 400;
-}
-.growth {
-  color: #799284;
-  font-size: 0.74rem;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-}
-.growth strong {
-  color: #487459;
-  font-weight: 500;
-}
-.growth > span {
-  margin-left: 0.5rem;
-  color: #92a79b;
-}
-.income-footer {
-  margin-top: 1.75rem;
-  padding: 1rem 0;
-  border-top: 1px solid #dbe7df;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 0.72rem;
-  gap: 1rem;
-  color: #8a9f91;
-}
-.income-footer a {
-  color: #4a755b;
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-}
-.occupancy-card {
-  margin: 0;
-  padding: 1.6rem;
-}
-.section-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-.section-title h2 {
-  font-size: 1rem;
-}
-.section-title > a {
-  display: flex;
-  align-items: center;
-  color: #8b9790;
-  gap: 0.25rem;
-  font-size: 0.73rem;
-}
-.section-title > .muted {
-  font-size: 0.72rem;
-}
-.occupancy-content {
-  display: flex;
-  align-items: center;
-  justify-content: space-evenly;
-  gap: 1.5rem;
-  padding-top: 1.9rem;
-}
-.occupancy-ring {
-  flex-shrink: 0;
-  width: 133px;
-  height: 133px;
-  border-radius: 50%;
-  background: conic-gradient(
-    #6f9f86 0 var(--occupancy),
-    #edf1ee var(--occupancy) 100%
+.income {
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--accent-soft) 42%, var(--surface)),
+    var(--surface) 68%
   );
-  display: grid;
-  place-items: center;
-  transform: rotate(-90deg);
 }
-.occupancy-ring > div {
-  width: 110px;
-  height: 110px;
-  border-radius: 50%;
-  background: white;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  transform: rotate(90deg);
-}
-.occupancy-ring strong {
-  font-size: 2rem;
-  font-weight: 550;
-  line-height: 1.3;
-}
-.occupancy-ring small {
-  font-size: 0.9rem;
-  margin-left: 0.15rem;
-}
-.occupancy-ring span {
-  font-size: 0.72rem;
-  color: #98a29a;
-}
-.occupancy-legend {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  min-width: 115px;
-}
-.occupancy-legend > div {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.76rem;
-  color: #849087;
-}
-.legend-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
-}
-.rented {
-  background: #6f9f86;
-}
-.vacant {
-  background: #e4ebe6;
-}
-.occupancy-legend strong {
-  margin-left: auto;
-  font-weight: 550;
-  color: #59645e;
-}
-.occupancy-legend small {
-  font-size: 0.65rem;
-  font-weight: 400;
-  margin-left: 0.3rem;
-}
-.occupancy-legend a {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: #7c9283;
-  font-size: 0.73rem;
-}
-.overview-bottom {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  gap: 1.5rem;
-}
-.overview-bottom .panel {
-  margin: 0;
-  min-width: 0;
-  min-height: 420px;
-  max-height: 480px;
-  display: flex;
-  flex-direction: column;
-}
-.overview-bottom .section-title,
-.todo-action {
-  flex-shrink: 0;
-}
-.overview-scrollbar {
-  flex: 1;
-  min-height: 0;
-}
-.overview-scrollbar :deep(.el-scrollbar__view) {
-  padding-right: 0.75rem;
-}
-.count-label {
-  font-size: 0.7rem;
-  color: #90a094;
-  background: #f2f5f2;
-  padding: 0.15rem 0.4rem;
-  border-radius: 4px;
-  margin-left: 0.4rem;
-  font-weight: 400;
-}
-.property-list {
-  margin-top: 0.85rem;
-}
-.property-row {
-  display: flex;
-  gap: 0.9rem;
-  align-items: center;
-  padding: 1.15rem 0;
-  border-bottom: 1px solid #f0f3f1;
-}
-.property-row:last-child {
-  border-bottom: 0;
-  padding-bottom: 0.25rem;
-}
-.property-row > svg {
-  color: #c0c9c4;
-}
-.property-icon {
-  width: 43px;
-  height: 48px;
-  border-radius: 9px;
-  background: #f0f3ef;
-  color: #91a389;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-.property-description {
-  flex: 1;
-  min-width: 0;
-}
-.property-description strong {
-  display: block;
-  font-size: 0.85rem;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.property-description span {
-  display: block;
-  margin-top: 0.35rem;
-  font-size: 0.68rem;
-  color: #919b96;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.property-numbers {
-  text-align: right;
-  white-space: nowrap;
-}
-.property-numbers strong {
-  font-size: 0.85rem;
-  font-weight: 550;
-  color: #718278;
-}
-.property-numbers span {
-  color: #9eaaa1;
-  font-weight: 400;
-}
-.property-numbers small {
-  display: block;
-  margin-top: 0.3rem;
-  font-size: 0.63rem;
-  color: #a1aaa5;
-}
-.todo-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.65rem;
-  padding-top: 1.6rem;
-}
-.todo-dot {
-  width: 6px;
-  height: 6px;
-  background: #bd9b6a;
-  border-radius: 50%;
-  margin-top: 0.45rem;
-  flex-shrink: 0;
-}
-.todo-item > div {
-  flex: 1;
-  min-width: 0;
+.income-value {
+  font-size: clamp(2.15rem, 3.2vw, 3rem);
+  font-weight: 670;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+  margin: 1rem 0 0.55rem;
   overflow-wrap: anywhere;
 }
-.todo-title {
+.income-value span {
+  font-size: 0.68em;
+  margin-right: 0.2em;
+}
+.income-value small {
+  font-size: 0.68em;
+  letter-spacing: -0.015em;
+}
+.income-comparison {
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  gap: 0.45rem;
+}
+.income-comparison b,
+.income-comparison strong {
+  margin-left: 0.2rem;
+  color: var(--text-primary);
+  font-weight: 560;
+}
+.income-comparison b {
+  color: var(--green);
+}
+.income-comparison .down {
+  color: var(--orange);
+}
+.section-heading {
+  margin-bottom: 0.6rem;
+}
+.tasks h2 {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  align-items: center;
-}
-.todo-title h3 {
-  font-size: 0.82rem;
-  font-weight: 500;
-}
-.todo-title span {
-  font-size: 0.62rem;
-  color: #b89b6e;
-  border-radius: 4px;
-  background: #faf4eb;
-  padding: 0.1rem 0.35rem;
-}
-.todo-item p {
-  font-size: 0.72rem;
-  color: #939c98;
-  margin-top: 0.5rem;
-  line-height: 1.7;
-}
-.todo-action {
-  border-top: 1px solid #edf1ee;
-  padding-top: 1rem;
-  margin-top: 1.5rem;
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.75rem;
-  color: #7f9485;
-}
-.todo-empty {
-  text-align: center;
-  padding: 1.5rem 0 0.5rem;
-  color: #8da996;
-}
-.todo-empty h3 {
-  font-size: 0.85rem;
-  margin-top: 0.5rem;
-}
-.todo-empty p {
-  font-size: 0.75rem;
-  margin-top: 0.4rem;
-  color: #9aa69e;
-}
-.quick-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1.1rem 1.5rem;
-  margin-top: 1.5rem;
-  border: 1px dashed #dce5df;
-  border-radius: 12px;
-}
-.quick-actions > span {
-  color: #95a197;
-  font-size: 0.75rem;
-}
-.quick-actions a {
-  display: flex;
-  align-items: center;
   gap: 0.65rem;
-  font-size: 0.77rem;
-  color: #728579;
+  align-items: center;
 }
-@media (max-width: 1200px) {
-  .overview-middle {
-    grid-template-columns: 1.1fr 1fr;
-  }
-  .occupancy-content {
-    gap: 0.8rem;
-  }
-  .occupancy-ring {
-    width: 108px;
-    height: 108px;
-  }
-  .occupancy-ring > div {
-    width: 88px;
-    height: 88px;
-  }
-  .income-card {
-    padding-left: 1.4rem;
-    padding-right: 1.4rem;
-  }
-  .growth > span {
-    display: none;
-  }
+.expiry-link {
+  margin-bottom: 0.75rem;
 }
-@media (max-width: 1000px) {
-  .stat-grid {
-    gap: 0.75rem;
-  }
-  .stat-card {
-    padding: 1.1rem;
-  }
-  .overview-middle,
-  .overview-bottom {
+.tasks .badge {
+  font-size: 0.81rem;
+  padding: 0.1rem 0.5rem;
+  min-width: 1.55rem;
+}
+.overview-row {
+  display: flex;
+  align-items: center;
+  gap: 0.92rem;
+  padding: 1rem 0.65rem 1rem 0.15rem;
+}
+.overview-row + .overview-row {
+  border-top: 1px solid var(--hairline);
+}
+.overview-row:hover strong {
+  color: var(--accent);
+}
+.row-copy,
+.unit-income {
+  display: grid;
+  gap: 0.22rem;
+  overflow-wrap: anywhere;
+}
+.row-copy {
+  flex: 1;
+  min-width: 0;
+}
+.overview-row strong {
+  font-size: 0.94rem;
+  font-weight: 560;
+}
+.overview-row small {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+.unit-income {
+  text-align: right;
+  max-width: 45%;
+}
+.clear-state {
+  min-height: 10rem;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+  gap: 0.65rem;
+  text-align: center;
+}
+.getting-started {
+  display: grid;
+  grid-template-columns: 42% minmax(0, 1fr);
+  padding: 0;
+  overflow: clip;
+}
+.intro-copy {
+  padding: clamp(1.5rem, 5vw, 5rem);
+  align-content: center;
+}
+.intro-copy h2 {
+  font-size: 1.55rem;
+}
+.intro-copy .toolbar {
+  margin: 0;
+}
+.intro-image {
+  min-height: 18rem;
+  background: url('@/assets/coast.webp') 20% center / cover;
+}
+@media (max-width: 1220px) {
+  .overview-grid {
     gap: 1rem;
-  }
-  .occupancy-content {
-    flex-direction: column;
-    padding-top: 1rem;
-  }
-  .occupancy-legend {
-    flex-direction: row;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0.75rem;
-  }
-  .occupancy-legend a {
-    display: none;
-  }
-  .quick-actions {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1.2fr) minmax(19rem, 1fr);
   }
 }
-@media (max-width: 600px) {
-  .stat-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 849px) {
+  .overview-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .overview-middle,
-  .overview-bottom {
-    grid-template-columns: 1fr;
+  .overview-row {
+    gap: 0.7rem;
   }
-  .occupancy-content {
-    flex-direction: row;
-    padding: 1.5rem 0 0.5rem;
+  .getting-started {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .occupancy-legend {
-    flex-direction: column;
+  .intro-image {
+    min-height: 13rem;
   }
-  .income-amount {
-    font-size: 3rem;
+}
+@media (max-width: 520px) {
+  .overview-grid {
+    gap: 0.95rem;
   }
-  .property-numbers {
-    display: none;
+  .overview-row {
+    padding-block: 0.85rem;
   }
-  .quick-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    row-gap: 1.4rem;
+  .overview-row .symbol {
+    width: 2.4rem;
+    height: 2.4rem;
   }
-  .quick-actions > span {
-    grid-column: 1 / -1;
+  .income-comparison {
+    font-size: 0.8rem;
   }
 }
 </style>

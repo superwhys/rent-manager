@@ -22,6 +22,7 @@ type AuthService interface {
 	SendCode(context.Context, authkit.SendCodeInput) error
 	LoginEmail(context.Context, authkit.EmailLoginInput) (*authkit.LoginResult, error)
 	LoginPassword(context.Context, authkit.PasswordLoginInput) (*authkit.LoginResult, error)
+	ResetPassword(context.Context, appauth.RegisterRequest, string) (*authkit.LoginResult, error)
 	Register(context.Context, appauth.RegisterRequest, string) (*authkit.LoginResult, error)
 	UpdateAccount(context.Context, appauth.UpdateAccountRequest) (*authkit.Account, error)
 	Logout(context.Context, string) error
@@ -52,9 +53,26 @@ func AuthRouter(authService AuthService, adminConfig *config.AdminConfig) ginuti
 			c.Next()
 		}),
 		ginutils.WithHandler(http.MethodPost, "/email/code", SendEmailCodeHandler(authService)),
-		ginutils.WithHandler(http.MethodPost, "/register", RegisterHandler(authService, adminConfig)),
-		ginutils.WithHandler(http.MethodPost, "/email-login", EmailLoginHandler(authService, adminConfig)),
-		ginutils.WithHandler(http.MethodPost, "/password-login", PasswordLoginHandler(authService, adminConfig)),
+		ginutils.WithHandler(
+			http.MethodPost,
+			"/password-reset",
+			ResetPasswordHandler(authService, adminConfig),
+		),
+		ginutils.WithHandler(
+			http.MethodPost,
+			"/register",
+			RegisterHandler(authService, adminConfig),
+		),
+		ginutils.WithHandler(
+			http.MethodPost,
+			"/email-login",
+			EmailLoginHandler(authService, adminConfig),
+		),
+		ginutils.WithHandler(
+			http.MethodPost,
+			"/password-login",
+			PasswordLoginHandler(authService, adminConfig),
+		),
 		ginutils.WithGroupHandlers(
 			ginutils.WithMiddleware(middlewares.TokenVerifyMiddleware(authService)),
 			ginutils.WithHandler(http.MethodPatch, "/account", UpdateAccountHandler(authService)),
@@ -126,6 +144,24 @@ func SendEmailCodeHandler(authService AuthService) gin.HandlerFunc {
 func RegisterHandler(authService AuthService, adminConfig *config.AdminConfig) gin.HandlerFunc {
 	return ginutils.RequestHandler(func(c *gin.Context, req *appauth.RegisterRequest) {
 		login, err := authService.Register(c.Request.Context(), *req, c.ClientIP())
+		if apiresponse.HandleAuthError(c, err) {
+			return
+		}
+		writeLoginResponse(c, login, adminConfig)
+	})
+}
+
+// ResetPasswordHandler godoc
+// @Summary 使用邮箱验证码重设已有账号密码，撤销旧会话并重新登录
+// @Tags auth
+// @Accept json
+// @Produce json
+// @Param request body appauth.RegisterRequest true "邮箱、验证码和新密码"
+// @Success 200 {object} ginutils.Ret[LoginResponse]
+// @Router /auth/password-reset [post]
+func ResetPasswordHandler(service AuthService, adminConfig *config.AdminConfig) gin.HandlerFunc {
+	return ginutils.RequestHandler(func(c *gin.Context, req *appauth.RegisterRequest) {
+		login, err := service.ResetPassword(c.Request.Context(), *req, c.ClientIP())
 		if apiresponse.HandleAuthError(c, err) {
 			return
 		}

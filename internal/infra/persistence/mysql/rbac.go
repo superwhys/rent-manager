@@ -37,13 +37,36 @@ func (r *RBACRepository) CreateRoles(
 			IsActive:       &role.IsActive,
 		})
 	}
-	if err := r.q.Role.WithContext(ctx).Create(records...); err != nil {
-		if isConstraintError(err) {
-			return nil, domainrbac.ErrRoleAlreadyExists
+	err := query.Use(r.q.UnderlyingDB().WithContext(ctx)).Transaction(func(tx *query.Query) error {
+		if err := tx.Role.WithContext(ctx).Create(records...); err != nil {
+			if isConstraintError(err) {
+				return domainrbac.ErrRoleAlreadyExists
+			}
+			return err
 		}
+		for i, role := range roles {
+			if len(role.PermissionGroupIDs) == 0 {
+				continue
+			}
+			if err := replaceRoleGroups(
+				ctx,
+				tx,
+				records[i].ID,
+				role.PermissionGroupIDs,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	return toDomainRoles(records), nil
+	created := toDomainRoles(records)
+	for i := range created {
+		created[i].PermissionGroupIDs = append([]int{}, roles[i].PermissionGroupIDs...)
+	}
+	return created, nil
 }
 
 func (r *RBACRepository) GetRole(
@@ -96,42 +119,74 @@ func (r *RBACRepository) UpdateRole(
 	if err := validateByteLength(255, role.Name); err != nil {
 		return nil, err
 	}
-	record := r.q.Role
-	result, err := record.WithContext(ctx).
-		Where(record.ID.Eq(role.ID), record.AccountID.Eq(role.AccountID), record.DeletedAt.IsNull()).
-		UpdateSimple(
-			record.Name.Value(role.Name),
-			record.IsDefaultOwner.Value(role.IsDefaultOwner),
-			record.IsActive.Value(role.IsActive),
-		)
-	if err != nil {
-		if isConstraintError(err) {
-			return nil, domainrbac.ErrRoleAlreadyExists
+	err := query.Use(r.q.UnderlyingDB().WithContext(ctx)).Transaction(func(tx *query.Query) error {
+		record := tx.Role
+		target := record.WithContext(ctx).
+			Where(record.ID.Eq(role.ID), record.AccountID.Eq(role.AccountID), record.DeletedAt.IsNull())
+		if _, err := target.Clauses(clause.Locking{Strength: "UPDATE"}).Take(); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return domainrbac.ErrRoleNotFound
+			}
+			return err
 		}
+		if _, err := record.WithContext(ctx).
+			Where(record.ID.Eq(role.ID), record.AccountID.Eq(role.AccountID), record.DeletedAt.IsNull()).
+			UpdateSimple(record.Name.Value(role.Name), record.IsDefaultOwner.Value(role.IsDefaultOwner), record.IsActive.Value(role.IsActive)); err != nil {
+			if isConstraintError(err) {
+				return domainrbac.ErrRoleAlreadyExists
+			}
+			return err
+		}
+		if role.PermissionGroupIDs != nil {
+			return replaceRoleGroups(ctx, tx, role.ID, role.PermissionGroupIDs)
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
-	}
-	if result.RowsAffected == 0 {
-		return nil, domainrbac.ErrRoleNotFound
 	}
 	return r.GetRole(ctx, role.AccountID, role.ID)
 }
 
-func (r *RBACRepository) DeleteRole(ctx context.Context, accountID string, roleID int) error {
-	role := r.q.Role
-	result, err := role.WithContext(ctx).
-		Where(role.ID.Eq(roleID), role.AccountID.Eq(accountID), role.DeletedAt.IsNull()).
-		UpdateSimple(role.DeletedAt.Value(time.Now()), role.IsActive.Value(false))
-	if err != nil {
+func replaceRoleGroups(ctx context.Context, tx *query.Query, roleID int, groupIDs []int) error {
+	link := tx.RolePermissionGroup
+	if _, err := link.WithContext(ctx).Where(link.RoleID.Eq(roleID)).Delete(); err != nil {
 		return err
 	}
-	if result.RowsAffected == 0 {
-		return domainrbac.ErrRoleNotFound
+	if len(groupIDs) == 0 {
+		return nil
 	}
-	grant := r.q.UnitAccountRole
-	_, err = grant.WithContext(ctx).
-		Where(grant.RoleID.Eq(roleID), grant.DeletedAt.IsNull()).
-		UpdateSimple(grant.Status.Value(domainrbac.UnitGrantStatusDisabled))
-	return err
+	repo := &RBACRepository{q: tx}
+	if err := repo.ensurePermissionGroupsExist(ctx, groupIDs); err != nil {
+		return err
+	}
+	records := make([]*models.RolePermissionGroup, 0, len(groupIDs))
+	for _, id := range groupIDs {
+		records = append(
+			records,
+			&models.RolePermissionGroup{RoleID: roleID, PermissionGroupID: id},
+		)
+	}
+	return link.WithContext(ctx).Create(records...)
+}
+
+func (r *RBACRepository) DeleteRole(ctx context.Context, accountID string, roleID int) error {
+	return query.Use(r.q.UnderlyingDB().WithContext(ctx)).Transaction(func(tx *query.Query) error {
+		role := tx.Role
+		result, err := role.WithContext(ctx).
+			Where(role.ID.Eq(roleID), role.AccountID.Eq(accountID), role.DeletedAt.IsNull()).
+			UpdateSimple(role.DeletedAt.Value(time.Now()), role.IsActive.Value(false))
+		if err != nil {
+			return err
+		}
+		if result.RowsAffected == 0 {
+			return domainrbac.ErrRoleNotFound
+		}
+		grant := tx.UnitAccountRole
+		_, err = grant.WithContext(ctx).Where(grant.RoleID.Eq(roleID), grant.DeletedAt.IsNull()).
+			UpdateSimple(grant.Status.Value(domainrbac.UnitGrantStatusDisabled))
+		return err
+	})
 }
 
 func (r *RBACRepository) AddPermissionGroupsToRole(
@@ -453,27 +508,55 @@ func (r *RBACRepository) HasUnitPermission(
 		return true, nil
 	}
 
-	grant := r.q.UnitAccountRole
-	role := r.q.Role
-	roleGroup := r.q.RolePermissionGroup
-	group := r.q.PermissionGroup
-	groupPermission := r.q.PermissionGroupPermission
-	count, err := grant.WithContext(ctx).
-		Join(role, role.ID.EqCol(grant.RoleID)).
-		Join(roleGroup, roleGroup.RoleID.EqCol(role.ID)).
-		Join(group, group.ID.EqCol(roleGroup.PermissionGroupID)).
-		Join(groupPermission, groupPermission.PermissionGroupID.EqCol(group.ID)).
-		Where(
-			grant.UnitID.Eq(unitID),
-			grant.AccountID.Eq(accountID),
-			grant.Status.Eq(domainrbac.UnitGrantStatusActive),
-			grant.DeletedAt.IsNull(),
-			role.IsActive.Is(true), role.DeletedAt.IsNull(),
-			group.IsActive.Is(true), group.DeletedAt.IsNull(),
-			groupPermission.PermissionCode.Eq(permissionCode),
-		).
+	count, err := r.grantedPermissions(ctx, accountID).
+		Where(r.q.UnitAccountRole.UnitID.Eq(unitID), r.q.PermissionGroupPermission.PermissionCode.Eq(permissionCode)).
 		Count()
 	return count > 0, err
+}
+
+func (r *RBACRepository) grantedPermissions(
+	ctx context.Context,
+	accountID string,
+) query.IUnitAccountRoleDo {
+	unit, grant, role := r.q.Unit, r.q.UnitAccountRole, r.q.Role
+	roleGroup, group, binding := r.q.RolePermissionGroup, r.q.PermissionGroup, r.q.PermissionGroupPermission
+	return grant.WithContext(ctx).
+		Join(unit, unit.ID.EqCol(grant.UnitID), unit.AccountID.EqCol(grant.GrantedByAccountID)).
+		Join(role, role.ID.EqCol(grant.RoleID), role.AccountID.EqCol(unit.AccountID)).
+		Join(roleGroup, roleGroup.RoleID.EqCol(role.ID)).
+		Join(group, group.ID.EqCol(roleGroup.PermissionGroupID)).
+		Join(binding, binding.PermissionGroupID.EqCol(group.ID)).
+		Where(
+			grant.AccountID.Eq(accountID), grant.Status.Eq(domainrbac.UnitGrantStatusActive),
+			grant.DeletedAt.IsNull(), unit.DeletedAt.IsNull(),
+			role.IsActive.Is(true), role.DeletedAt.IsNull(),
+			group.IsActive.Is(true), group.DeletedAt.IsNull(),
+		)
+}
+
+func (r *RBACRepository) GrantedPermissions(
+	ctx context.Context,
+	accountID string,
+) (map[int][]string, error) {
+	var rows []struct {
+		UnitID         int
+		PermissionCode string
+	}
+	code := r.q.PermissionGroupPermission.PermissionCode
+	id := r.q.UnitAccountRole.UnitID
+	if err := r.grantedPermissions(ctx, accountID).
+		Distinct(id, code).
+		Order(id, code).
+		Scan(&rows); err != nil {
+		return nil, err
+	}
+	result := make(map[int][]string)
+	for _, row := range rows {
+		if domainrbac.IsBuiltinPermission(row.PermissionCode) {
+			result[row.UnitID] = append(result[row.UnitID], row.PermissionCode)
+		}
+	}
+	return result, nil
 }
 
 func (r *RBACRepository) ensureRoleInAccount(
@@ -501,7 +584,7 @@ func (r *RBACRepository) ensureRolesInAccount(
 ) error {
 	role := r.q.Role
 	count, err := role.WithContext(ctx).
-		Where(role.ID.In(roleIDs...), role.AccountID.Eq(accountID), role.DeletedAt.IsNull()).
+		Where(role.ID.In(roleIDs...), role.AccountID.Eq(accountID), role.DeletedAt.IsNull(), role.IsActive.Is(true)).
 		Count()
 	if err != nil {
 		return err
@@ -532,14 +615,17 @@ func (r *RBACRepository) ensureUnitOwnedByAccount(
 
 func (r *RBACRepository) ensurePermissionGroupExists(ctx context.Context, groupID int) error {
 	group := r.q.PermissionGroup
-	count, err := group.WithContext(ctx).
+	record, err := group.WithContext(ctx).
 		Where(group.ID.Eq(groupID), group.DeletedAt.IsNull()).
-		Count()
+		Take()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domainrbac.ErrPermissionGroupNotFound
+	}
 	if err != nil {
 		return err
 	}
-	if count == 0 {
-		return domainrbac.ErrPermissionGroupNotFound
+	if domainrbac.IsBuiltinGroup(record.Code) {
+		return domainrbac.ErrBuiltinGroup
 	}
 	return nil
 }

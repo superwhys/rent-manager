@@ -33,7 +33,7 @@ export function safeAuthRedirect(value: unknown): string {
       !decoded.startsWith('/') ||
       decoded.startsWith('//') ||
       /[\\\u0000-\u001f]/.test(decoded) ||
-      /^\/(login|register)(\/|$)/.test(path)
+      /^\/(login|register|reset-password)(\/|$)/.test(path)
     )
       return '/dashboard'
     return value

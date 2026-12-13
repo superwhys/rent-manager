@@ -4,8 +4,9 @@ import domainrbac "github.com/superwhys/rent-manager/internal/domain/rbac"
 
 // CreateRoleItem 表示批量创建角色中的单个角色参数。
 type CreateRoleItem struct {
-	Name           string `json:"name"             validate:"required"`
-	IsDefaultOwner bool   `json:"is_default_owner"`
+	PermissionGroupIDs []int  `json:"permission_group_ids" validate:"omitempty,dive,min=1"`
+	Name               string `json:"name"                 validate:"required"`
+	IsDefaultOwner     bool   `json:"is_default_owner"`
 }
 
 // CreateRolesCommand 表示批量创建角色命令。
@@ -45,10 +46,11 @@ type RoleIDCommand struct {
 
 // UpdateRoleCommand 表示更新角色命令。
 type UpdateRoleCommand struct {
-	RoleID         int    `uri:"role_id" validate:"required,min=1"`
-	Name           string `              validate:"required"       json:"name"`
-	IsDefaultOwner bool   `                                        json:"is_default_owner"`
-	IsActive       *bool  `                                        json:"is_active"`
+	PermissionGroupIDs []int  `json:"permission_group_ids" validate:"omitempty,dive,min=1"`
+	RoleID             int    `                            validate:"required,min=1"       uri:"role_id"`
+	Name               string `json:"name"                 validate:"required"`
+	IsDefaultOwner     bool   `json:"is_default_owner"`
+	IsActive           *bool  `json:"is_active"`
 }
 
 // UnitAccountRolesCommand 表示单元账号角色授权命令。
@@ -67,6 +69,12 @@ type UnitGrantsQuery struct {
 	Offset    int    `                                                                form:"offset"`
 }
 
+// AccessResponse 仅列出受托房源的有效权限。自有房源由房东直接管理。
+type AccessResponse struct {
+	IsAdmin bool             `json:"is_admin"`
+	Grants  map[int][]string `json:"grants"`
+}
+
 // RoleResponse 是角色响应。
 type RoleResponse struct {
 	ID                 int    `json:"id"`
@@ -79,6 +87,7 @@ type RoleResponse struct {
 
 // PermissionGroupResponse 是权限组响应。
 type PermissionGroupResponse struct {
+	Builtin         bool     `json:"builtin"`
 	ID              int      `json:"id"`
 	Code            string   `json:"code"`
 	Name            string   `json:"name"`
@@ -132,6 +141,7 @@ func ToRoleListResponse(roles []*domainrbac.Role) []*RoleResponse {
 // ToPermissionGroupResponse 将权限组领域对象转换为响应对象。
 func ToPermissionGroupResponse(group *domainrbac.PermissionGroup) *PermissionGroupResponse {
 	return &PermissionGroupResponse{
+		Builtin:         domainrbac.IsBuiltinGroup(group.Code),
 		ID:              group.ID,
 		Code:            group.Code,
 		Name:            group.Name,

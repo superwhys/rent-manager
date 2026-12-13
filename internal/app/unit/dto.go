@@ -96,7 +96,7 @@ type UnitListResponse struct {
 	RoomCount                  *int                     `json:"room_count,omitempty"`
 	RentedCount                *int                     `json:"rented_count,omitempty"`
 	MonthlyRentAmount          *string                  `json:"monthly_rent_amount,omitempty"`
-	CurrentMonthReceivedAmount *int                     `json:"current_month_received_amount,omitempty"` // 单位分，按账单月份统计。
+	CurrentMonthReceivedAmount *int                     `json:"current_month_received_amount,omitempty"` // 单位分，按到账月份统计经营收款净额。
 	OccupancyStatus            *string                  `json:"occupancy_status,omitempty"`
 }
 
@@ -146,7 +146,10 @@ func ToUnitSummaryResponse(summary *Summary) UnitListResponse {
 	return response
 }
 
-func toDomainUnitConfig(cmd *UnitConfigCommand, config domainunit.UnitConfig) (*domainunit.UnitConfig, error) {
+func toDomainUnitConfig(
+	cmd *UnitConfigCommand,
+	config domainunit.UnitConfig,
+) (*domainunit.UnitConfig, error) {
 	if cmd != nil && cmd.MeterReadingDay != nil {
 		config.MeterReadingDay = *cmd.MeterReadingDay
 	}

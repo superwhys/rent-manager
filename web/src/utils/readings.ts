@@ -1,3 +1,5 @@
+import Decimal from 'decimal.js-light'
+import type { RoomMonthReadings, MeterItemSummary } from '@/types/readings'
 import type { CalculationType } from '@/types/meterItems'
 
 export function formatReadingPrice(cents: number): string {
@@ -31,5 +33,49 @@ export function readingUsage(
 ): number | undefined {
   if (current === undefined || current === null || readingError(calcType, current, previous))
     return undefined
-  return calcType === 'DIRECT' ? current : current - (previous ?? 0)
+  return calcType === 'DIRECT' ? current : new Decimal(current).minus(previous ?? 0).toNumber()
+}
+
+export function readingFee(usage: number, unitPrice: number) {
+  return new Decimal(usage).times(unitPrice).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber()
+}
+
+// Use server-calculated fees, including split rates and meter replacements.
+export function readingTotals(slots: RoomMonthReadings[]) {
+  const byItem = new Map<string, MeterItemSummary>()
+  let total = 0
+  let missing = 0
+  let recorded = 0
+  for (const room of slots) {
+    total += room.total_fee
+    missing += room.missing_count
+    for (const line of room.readings) {
+      const { id, code, unit, calc_type, unit_price } = line.meter_item
+      const key = `${id}/${unit}/${calc_type}`
+      const row = byItem.get(key) ?? {
+        meter_item_id: id,
+        code,
+        unit,
+        calc_type,
+        unit_price,
+        recorded: 0,
+        missing: 0,
+        usage_amount: 0,
+        fee: 0,
+      }
+      if (line.is_recorded) {
+        row.recorded++
+        recorded++
+      } else if (!line.covered) row.missing++
+      row.usage_amount += line.usage_amount ?? 0
+      row.fee += line.fee
+      byItem.set(key, row)
+    }
+  }
+  return {
+    total_fee: total,
+    missing_count: missing,
+    recorded,
+    summaries: Array.from(byItem.values()),
+  }
 }

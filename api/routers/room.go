@@ -7,8 +7,7 @@ import (
 	"github.com/miebyte/goutils/ginutils"
 
 	apiresponse "github.com/superwhys/rent-manager/api/response"
-	appmeterreading "github.com/superwhys/rent-manager/internal/app/meterreading"
-	apprentbill "github.com/superwhys/rent-manager/internal/app/rentbill"
+	"github.com/superwhys/rent-manager/internal/app/billing"
 	approom "github.com/superwhys/rent-manager/internal/app/room"
 	"github.com/superwhys/rent-manager/internal/xerr"
 )
@@ -16,32 +15,17 @@ import (
 // RoomRouter 注册房间路由。
 func RoomRouter(
 	roomService *approom.Service,
-	meterReadingService *appmeterreading.Service,
-	rentBillService *apprentbill.Service,
+	books *billing.Service,
 ) ginutils.Option {
 	return ginutils.WithGroupHandlers(
 		ginutils.WithHandler(http.MethodGet, "/:room_id", GetRoomHandler(roomService)),
 		ginutils.WithHandler(http.MethodPut, "/:room_id", UpdateRoomHandler(roomService)),
 		ginutils.WithHandler(http.MethodDelete, "/:room_id", DeleteRoomHandler(roomService)),
-		ginutils.WithHandler(
-			http.MethodGet,
-			"/:room_id/meter-readings",
-			GetRoomMeterReadingsHandler(meterReadingService),
-		),
-		ginutils.WithHandler(
-			http.MethodPut,
-			"/:room_id/meter-readings",
-			SaveRoomMeterReadingsHandler(meterReadingService),
-		),
+		RoomReadingRouter(books),
 		ginutils.WithHandler(
 			http.MethodGet,
 			"/:room_id/rent-bills",
-			ListRoomRentBillsHandler(rentBillService),
-		),
-		ginutils.WithHandler(
-			http.MethodPost,
-			"/:room_id/rent-bills/generate",
-			GenerateRoomRentBillHandler(rentBillService),
+			ListRoomRentBillsHandler(books),
 		),
 	)
 }
@@ -73,6 +57,7 @@ func CreateRoomInUnitHandler(roomService *approom.Service) gin.HandlerFunc {
 // @Param unit_id path int true "单元ID"
 // @Param limit query int false "分页数量"
 // @Param offset query int false "分页偏移"
+// @Param room_no query string false "房号关键字"
 // @Param room_type_id query int false "房型ID"
 // @Param is_active query bool false "是否可用"
 // @Success 200 {object} ginutils.Ret[[]room.RoomResponse]

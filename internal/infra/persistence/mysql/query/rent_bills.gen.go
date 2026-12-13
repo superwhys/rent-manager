@@ -32,6 +32,19 @@ func newRentBill(db *gorm.DB, opts ...gen.DOOption) rentBill {
 	_rentBill.UpdatedAt = field.NewTime(tableName, "updated_at")
 	_rentBill.DeletedAt = field.NewTime(tableName, "deleted_at")
 	_rentBill.PeriodMonth = field.NewString(tableName, "period_month")
+	_rentBill.TenantID = field.NewInt(tableName, "tenant_id")
+	_rentBill.ScheduledDate = field.NewString(tableName, "scheduled_date")
+	_rentBill.IssueKey = field.NewString(tableName, "issue_key")
+	_rentBill.RoomNo = field.NewString(tableName, "room_no")
+	_rentBill.Version = field.NewInt(tableName, "version")
+	_rentBill.NotifiedDate = field.NewString(tableName, "notified_date")
+	_rentBill.DueDate = field.NewString(tableName, "due_date")
+	_rentBill.Settled = field.NewInt(tableName, "settled")
+	_rentBill.ReplacesID = field.NewInt(tableName, "replaces_id")
+	_rentBill.PaymentMonths = field.NewInt(tableName, "rent_payment_months")
+	_rentBill.FollowUpsJSON = field.NewString(tableName, "follow_ups")
+	_rentBill.FollowUpDate = field.NewString(tableName, "follow_up_date")
+	_rentBill.FollowUp = field.NewString(tableName, "follow_up")
 	_rentBill.BaseRent = field.NewInt(tableName, "base_rent")
 	_rentBill.MeterFee = field.NewInt(tableName, "meter_fee")
 	_rentBill.MeterReadingsJSON = field.NewString(tableName, "meter_readings")
@@ -42,6 +55,12 @@ func newRentBill(db *gorm.DB, opts ...gen.DOOption) rentBill {
 	_rentBill.PaidAt = field.NewTime(tableName, "paid_at")
 	_rentBill.Remark = field.NewString(tableName, "remark")
 	_rentBill.RoomID = field.NewInt(tableName, "room_id")
+	_rentBill.Items = rentBillHasManyItems{
+		db: db.Session(&gorm.Session{}),
+
+		RelationField: field.NewRelation("Items", "models.BillItem"),
+	}
+
 	_rentBill.Room = rentBillBelongsToRoom{
 		db: db.Session(&gorm.Session{}),
 
@@ -85,6 +104,19 @@ type rentBill struct {
 	UpdatedAt         field.Time
 	DeletedAt         field.Time
 	PeriodMonth       field.String
+	TenantID          field.Int
+	ScheduledDate     field.String
+	IssueKey          field.String
+	RoomNo            field.String
+	Version           field.Int
+	NotifiedDate      field.String
+	DueDate           field.String
+	Settled           field.Int
+	ReplacesID        field.Int
+	PaymentMonths     field.Int
+	FollowUpsJSON     field.String
+	FollowUpDate      field.String
+	FollowUp          field.String
 	BaseRent          field.Int
 	MeterFee          field.Int
 	MeterReadingsJSON field.String
@@ -95,7 +127,9 @@ type rentBill struct {
 	PaidAt            field.Time
 	Remark            field.String
 	RoomID            field.Int
-	Room              rentBillBelongsToRoom
+	Items             rentBillHasManyItems
+
+	Room rentBillBelongsToRoom
 
 	fieldMap map[string]field.Expr
 }
@@ -117,6 +151,19 @@ func (r *rentBill) updateTableName(table string) *rentBill {
 	r.UpdatedAt = field.NewTime(table, "updated_at")
 	r.DeletedAt = field.NewTime(table, "deleted_at")
 	r.PeriodMonth = field.NewString(table, "period_month")
+	r.TenantID = field.NewInt(table, "tenant_id")
+	r.ScheduledDate = field.NewString(table, "scheduled_date")
+	r.IssueKey = field.NewString(table, "issue_key")
+	r.RoomNo = field.NewString(table, "room_no")
+	r.Version = field.NewInt(table, "version")
+	r.NotifiedDate = field.NewString(table, "notified_date")
+	r.DueDate = field.NewString(table, "due_date")
+	r.Settled = field.NewInt(table, "settled")
+	r.ReplacesID = field.NewInt(table, "replaces_id")
+	r.PaymentMonths = field.NewInt(table, "rent_payment_months")
+	r.FollowUpsJSON = field.NewString(table, "follow_ups")
+	r.FollowUpDate = field.NewString(table, "follow_up_date")
+	r.FollowUp = field.NewString(table, "follow_up")
 	r.BaseRent = field.NewInt(table, "base_rent")
 	r.MeterFee = field.NewInt(table, "meter_fee")
 	r.MeterReadingsJSON = field.NewString(table, "meter_readings")
@@ -151,12 +198,25 @@ func (r *rentBill) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (r *rentBill) fillFieldMap() {
-	r.fieldMap = make(map[string]field.Expr, 16)
+	r.fieldMap = make(map[string]field.Expr, 30)
 	r.fieldMap["id"] = r.ID
 	r.fieldMap["created_at"] = r.CreatedAt
 	r.fieldMap["updated_at"] = r.UpdatedAt
 	r.fieldMap["deleted_at"] = r.DeletedAt
 	r.fieldMap["period_month"] = r.PeriodMonth
+	r.fieldMap["tenant_id"] = r.TenantID
+	r.fieldMap["scheduled_date"] = r.ScheduledDate
+	r.fieldMap["issue_key"] = r.IssueKey
+	r.fieldMap["room_no"] = r.RoomNo
+	r.fieldMap["version"] = r.Version
+	r.fieldMap["notified_date"] = r.NotifiedDate
+	r.fieldMap["due_date"] = r.DueDate
+	r.fieldMap["settled"] = r.Settled
+	r.fieldMap["replaces_id"] = r.ReplacesID
+	r.fieldMap["rent_payment_months"] = r.PaymentMonths
+	r.fieldMap["follow_ups"] = r.FollowUpsJSON
+	r.fieldMap["follow_up_date"] = r.FollowUpDate
+	r.fieldMap["follow_up"] = r.FollowUp
 	r.fieldMap["base_rent"] = r.BaseRent
 	r.fieldMap["meter_fee"] = r.MeterFee
 	r.fieldMap["meter_readings"] = r.MeterReadingsJSON
@@ -172,6 +232,8 @@ func (r *rentBill) fillFieldMap() {
 
 func (r rentBill) clone(db *gorm.DB) rentBill {
 	r.rentBillDo.ReplaceConnPool(db.Statement.ConnPool)
+	r.Items.db = db.Session(&gorm.Session{Initialized: true})
+	r.Items.db.Statement.ConnPool = db.Statement.ConnPool
 	r.Room.db = db.Session(&gorm.Session{Initialized: true})
 	r.Room.db.Statement.ConnPool = db.Statement.ConnPool
 	return r
@@ -179,8 +241,90 @@ func (r rentBill) clone(db *gorm.DB) rentBill {
 
 func (r rentBill) replaceDB(db *gorm.DB) rentBill {
 	r.rentBillDo.ReplaceDB(db)
+	r.Items.db = db.Session(&gorm.Session{})
 	r.Room.db = db.Session(&gorm.Session{})
 	return r
+}
+
+type rentBillHasManyItems struct {
+	db *gorm.DB
+
+	field.RelationField
+}
+
+func (a rentBillHasManyItems) Where(conds ...field.Expr) *rentBillHasManyItems {
+	if len(conds) == 0 {
+		return &a
+	}
+
+	exprs := make([]clause.Expression, 0, len(conds))
+	for _, cond := range conds {
+		exprs = append(exprs, cond.BeCond().(clause.Expression))
+	}
+	a.db = a.db.Clauses(clause.Where{Exprs: exprs})
+	return &a
+}
+
+func (a rentBillHasManyItems) WithContext(ctx context.Context) *rentBillHasManyItems {
+	a.db = a.db.WithContext(ctx)
+	return &a
+}
+
+func (a rentBillHasManyItems) Session(session *gorm.Session) *rentBillHasManyItems {
+	a.db = a.db.Session(session)
+	return &a
+}
+
+func (a rentBillHasManyItems) Model(m *models.RentBill) *rentBillHasManyItemsTx {
+	return &rentBillHasManyItemsTx{a.db.Model(m).Association(a.Name())}
+}
+
+func (a rentBillHasManyItems) Unscoped() *rentBillHasManyItems {
+	a.db = a.db.Unscoped()
+	return &a
+}
+
+type rentBillHasManyItemsTx struct{ tx *gorm.Association }
+
+func (a rentBillHasManyItemsTx) Find() (result []*models.BillItem, err error) {
+	return result, a.tx.Find(&result)
+}
+
+func (a rentBillHasManyItemsTx) Append(values ...*models.BillItem) (err error) {
+	targetValues := make([]interface{}, len(values))
+	for i, v := range values {
+		targetValues[i] = v
+	}
+	return a.tx.Append(targetValues...)
+}
+
+func (a rentBillHasManyItemsTx) Replace(values ...*models.BillItem) (err error) {
+	targetValues := make([]interface{}, len(values))
+	for i, v := range values {
+		targetValues[i] = v
+	}
+	return a.tx.Replace(targetValues...)
+}
+
+func (a rentBillHasManyItemsTx) Delete(values ...*models.BillItem) (err error) {
+	targetValues := make([]interface{}, len(values))
+	for i, v := range values {
+		targetValues[i] = v
+	}
+	return a.tx.Delete(targetValues...)
+}
+
+func (a rentBillHasManyItemsTx) Clear() error {
+	return a.tx.Clear()
+}
+
+func (a rentBillHasManyItemsTx) Count() int64 {
+	return a.tx.Count()
+}
+
+func (a rentBillHasManyItemsTx) Unscoped() *rentBillHasManyItemsTx {
+	a.tx = a.tx.Unscoped()
+	return &a
 }
 
 type rentBillBelongsToRoom struct {

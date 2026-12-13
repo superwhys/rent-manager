@@ -23,6 +23,7 @@ type Repository interface {
 	SaveRoomMonth(
 		ctx context.Context,
 		accountID string,
+		unitID int,
 		readings []*MeterReading,
 	) ([]*MeterReading, error)
 	Update(ctx context.Context, accountID string, reading *MeterReading) (*MeterReading, error)

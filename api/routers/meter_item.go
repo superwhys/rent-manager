@@ -17,6 +17,11 @@ func MeterItemRouter(meterItemService *appmeteritem.Service) ginutils.Option {
 		ginutils.WithHandler(http.MethodPost, "", CreateMeterItemHandler(meterItemService)),
 		ginutils.WithHandler(http.MethodGet, "", ListMeterItemsHandler(meterItemService)),
 		ginutils.WithHandler(
+			http.MethodDelete,
+			"/:meter_item_id",
+			DeleteMeterItemHandler(meterItemService),
+		),
+		ginutils.WithHandler(
 			http.MethodGet,
 			"/:meter_item_id",
 			GetMeterItemHandler(meterItemService),
@@ -112,5 +117,23 @@ func UpdateMeterItemHandler(meterItemService *appmeteritem.Service) gin.HandlerF
 			return
 		}
 		c.JSON(http.StatusOK, apiresponse.ResponseWithData(appmeteritem.ToMeterItemResponse(item)))
+	})
+}
+
+// DeleteMeterItemHandler godoc
+// @Summary 删除本人未被房源或房间使用的收费项，保留历史账单快照
+// @Tags meter_item
+// @Produce json
+// @Param meter_item_id path int true "收费项ID"
+// @Success 200 {object} ginutils.Ret[any]
+// @Security BearerAuth
+// @Router /meter-items/{meter_item_id} [delete]
+func DeleteMeterItemHandler(s *appmeteritem.Service) gin.HandlerFunc {
+	return ginutils.RequestHandler(func(c *gin.Context, req *appmeteritem.MeterItemIDQuery) {
+		err := s.DeleteMeterItem(c.Request.Context(), req.MeterItemID)
+		if apiresponse.HandleRouterError(c, err, "delete meter item failed", xerr.ErrSysInternal) {
+			return
+		}
+		c.JSON(http.StatusOK, apiresponse.ResponseSuccess())
 	})
 }

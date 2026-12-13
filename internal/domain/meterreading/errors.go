@@ -24,4 +24,7 @@ var (
 	ErrReadingsRequired         = xerr.New(205019, "抄表记录不能为空")
 	ErrDuplicateMeterItem       = xerr.New(205020, "抄表项不能重复")
 	ErrFixedItemNoReading       = xerr.New(205021, "固定计费项无需抄表")
+	ErrFeeOverflow              = xerr.New(205022, "抄表费用超出可计算范围，请检查读数和单价")
+	ErrBaselineChanged          = xerr.New(205023, "上期读数已变更，请刷新后重新确认")
+	ErrExceedsNext              = xerr.New(205024, "本次读数不能大于下一期已录入的读数")
 )

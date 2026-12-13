@@ -6,13 +6,13 @@
       "username": "notice@example.com",
       "password": "your-smtp-password",
       "from": "notice@example.com",
-      "from_name": "租住管理",
+      "from_name": "租序",
       "timeout": "10s"
     },
     "session_ttl": "720h"
   },
   "admin": {
-    "SuperAdminAccountIDs": []
+    "super_admin_account_ids": []
   },
   "mysql": {
     "instance": "127.0.0.1:3306",

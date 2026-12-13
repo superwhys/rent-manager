@@ -4,6 +4,8 @@ import { ElMessage } from 'element-plus'
 import { useSession } from '@/stores/session'
 import { accountNameError } from '@/utils/authValidation'
 import { errorMessage } from '@/utils/format'
+import AppDialog from '@/components/common/AppDialog.vue'
+import { formatDate } from '@/utils/format'
 import AppIcon from '@/components/common/AppIcon.vue'
 
 const { session, isSuperAdmin, updateAccountName } = useSession()
@@ -69,6 +71,14 @@ async function copyId() {
         </dd>
       </div>
       <div class="session-row">
+        <dt>登录邮箱</dt>
+        <dd>{{ session.account.Email }}</dd>
+      </div>
+      <div class="session-row">
+        <dt>会话到期</dt>
+        <dd>{{ formatDate(session.expires_at) }}</dd>
+      </div>
+      <div class="session-row">
         <dt>账号 ID</dt>
         <dd class="session-id">
           <code>{{ session.account.ID }}</code>
@@ -79,7 +89,7 @@ async function copyId() {
     <p class="session-hint">将账号 ID 提供给房源所有者，即可接受协作授权。</p>
     <p v-if="feedback" role="status" class="copy-feedback">{{ feedback }}</p>
   </section>
-  <el-dialog
+  <AppDialog
     v-if="session"
     v-model="editing"
     title="修改账号名称"
@@ -123,7 +133,7 @@ async function copyId() {
         </button>
       </div>
     </form>
-  </el-dialog>
+  </AppDialog>
 </template>
 
 <style scoped>
@@ -147,8 +157,8 @@ async function copyId() {
 }
 .session-grid {
   display: grid;
-  gap: 0.15rem;
-  margin: 0.5rem 0 0;
+  gap: 1.1rem;
+  margin: 1.25rem 0 .8rem;
 }
 .session-row {
   display: grid;
@@ -230,7 +240,7 @@ code {
     column-gap: 0;
   }
   .session-grid {
-    gap: 0.35rem;
+    gap: 1rem;
   }
 }
 </style>

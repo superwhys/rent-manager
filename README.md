@@ -1,25 +1,37 @@
 # Rent Manager
 
-租赁管理系统后端，基于 Go、Gin 和 GORM + Gen，使用 MySQL 存储业务数据、Redis 执行接口限流。当前提供邮箱注册与登录、房源与房间管理、月度抄表、租金账单、首页统计以及按房源授权的 RBAC 接口。
+租序是给房东和受托管理人使用的租赁工作台。Go 服务提供 API 并内嵌 [Vue 前端](web/README.md)，使用 MySQL 存储数据，使用 Redis 限流。
 
-本文说明根目录的 Go 服务。`web/` 为 Vue 前端项目，构建产物通过 Go `embed` 嵌入二进制并由同一服务提供访问，前端开发说明见 [web/README.md](web/README.md)。
+## 房东怎么用
 
-## 已实现功能
+**V2 试用请新建独立空库，沿用原来的服务配置副本并更换数据库名。** 已有的按房间和自然月出账的库保留给原版。新旧前端和接口须成套使用。先阅读[演示和验证步骤](testdata/README.md)。
 
-| 模块 | 当前能力 |
-| --- | --- |
-| 认证 | 邮箱验证码注册并设置密码，使用密码或验证码登录，查询与撤销会话 |
-| 账号 | 通过会话获取 authkit 账号，修改当前账号名称 |
-| 房源单元（Unit） | 创建、查询、更新、删除楼栋/单元，区分自有与被授权房源，配置默认抄表项和抄表日 |
-| 房间 | 单元下创建与查询房间，维护房间信息、租金和出租状态 |
-| 房型 | 当前账号下的房型增删改查 |
-| 抄表项 | 创建、查询和更新抄表项，配置单价、差值计费或直接计费 |
-| 月度抄表 | 录入房间月度读数，计算费用，查询房间状态与单元汇总 |
-| 租金账单 | 按房间或单元生成月账单，查询账单，标记收款或取消 |
-| 首页 | 汇总收入、空房和抄表/收款待办 |
-| RBAC | 展示固定权限目录，管理账号私有角色与全局权限组，为指定房源向其他账号授予角色 |
+1. 在「收费项」设置水费、电费或固定月费，创建房源和房间。房源默认项目只在新建房间时复制。已登记租约独立保存当时的价格、项目和费率。
+2. 在空房登记入住。姓名、电话选填。填写起止日、月租、押几付几和差值表起读数。核对费用预览，确认入住后预览首单，再登记实际收款。漏填表底会保留待办。
+3. 在「经营概览」看今日应办、未出费用和逾期。每户按起租日对月抄表。保存后可直接预览本户账单或继续抄下一户。当天也要交房租时，把上期水电与下一组预收房租合在一张单上。
+4. 在「租金账单」核对、开单、导出 PNG。登记线下通知和付款期限。到账时可分次收取、合收同一租约多张账单，押金单列。调账、转抵、冲正和实际退款各留记录。
+5. 在「租客管理」编辑资料、续租或单独调价。退租核对最后计租日、交接读数、押金与实收实退。资料不全可先交房，填原因与跟进日，再从「退租未结」继续。旧租客的欠款留在原租约。
+6. 「经营报表」分别查看按计划结算日的收缴进度和按实际发生日的到账流水。可按房源、时间、渠道和登记人筛选流水并导出 CSV。押金收退在经营款之外展示。
+7. 要委托他人管理，受托人从「账号设置」复制账号 ID。房东在「角色与授权」新建角色，按房源分配和撤销。同一房源多个角色的有效权限取并集。
 
-当前实现的边界见文末“当前限制”，前端展示的功能不一定都有后端接口。
+### 押一付三示例
+
+1 月 15 日入住，月租 2,000 元，押一付三，无固定费。1 月 15 日到 2 月 14 日为第一个租金月。
+
+| 日期 | 房租 | 水电 | 押金 | 合计 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 月 15 日 | 6,000 元，覆盖至 4 月 14 日 | 只记表底 | 2,000 元 | 8,000 元 |
+| 2 月 15 日 | — | 60 元 | — | 60 元 |
+| 3 月 15 日 | — | 40 元 | — | 40 元 |
+| 4 月 15 日 | 6,000 元，覆盖至 7 月 14 日 | 80 元 | — | 6,080 元 |
+
+4 月只收到 2,080 元时，默认先结水电 80 元，再结一个月房租 2,000 元，原单待收 4,000 元。后续按月出水电，欠款可单独追收。固定月费每个租金月开始时只预收一份。
+
+## 试用和回退
+
+- 用新库验证，切勿拿旧测试库试跑结构升级。启动前会检查旧租约列和房间月份唯一索引，发现旧结构时中止。不会自动推断历史租约、补账或删除旧索引。`migrations/` 的原版增量 SQL 无法完成 V2 租务迁移。
+- V2 首次启动通过 AutoMigrate 建表，并准备 `rent.builtin.` 前缀的只读权限组。已有租约、读数或账单的房间不能删除或跨房源移动。已有房间的房源不能删除。
+- 先用演示库验证一个完整的预收周期、期间水电和退租。替换版本前保留原二进制、服务配置、数据库及备份。试用失败时停止新服务，切回原版及原库。若已登记真实交易，应先停止写入并核对新增流水，避免丢失记录。
 
 ## 技术栈
 
@@ -38,27 +50,25 @@
 
 ### 1. 准备环境
 
-需要 Go 1.27.1 或兼容的更高版本，以及可连接的 MySQL、Redis。构建前端需要 Node.js 20.19+（20.x）或 >= 22.12.0，以及 pnpm 9.15.4。邮箱注册和验证码登录还需要可用的 SMTP 发件服务；不配置 SMTP 时仍可使用已有密码账号登录。
+需要 Go 1.27.1 或兼容的更高版本，以及可连接的 MySQL、Redis。构建前端需要 Node.js 20.19+（20.x）或 >= 22.12.0，以及 pnpm 9.15.4。邮箱注册、重设密码和验证码登录还需要可用的 SMTP 发件服务；不配置 SMTP 时仍可使用已有密码账号登录。
 
 在 MySQL 中先创建数据库，例如：
 
 ```sql
-CREATE DATABASE rent_manager
+CREATE DATABASE rent_manager_v2
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
 ```
 
-服务启动时先检查权限表结构，再迁移 authkit 的认证表，通过 GORM AutoMigrate 创建或更新业务表；数据库账号需要相应权限。启动过程不负责创建数据库，也不自动初始化权限组或角色。权限目录由后端代码固定提供，无需数据库初始化。
+服务会在 AutoMigrate 之前检查租务、账号和权限结构。数据库账号需要建表、创建索引和读写权限。
 
 通用账号键值配置功能已移除，`/api/settings` 接口不再提供。已有数据库的 `account_settings` 表和数据保留，新数据库不再创建该表。
 
-新部署可使用空数据库。对于旧数据库，启动检查一旦发现原 `accounts` 表就会停止，避免把整型账号引用自动转换成无效的 authkit 身份。[账号迁移 SQL](migrations/20261009_authkit_accounts.sql) 仅适用于旧账号及相关业务表均为空的情况，会拒绝非空数据；请先检查脚本再按需手动执行。需要保留历史数据时，必须另行制定数据迁移方案，本项目不建立账号映射。
-
-已有 `permissions` 表或 `permission_group_permissions.permission_id` 列的数据库会在 AutoMigrate 前被拒绝。停止服务和其他写入、备份后，手动执行 [固定权限迁移 SQL](migrations/20261010_builtin_permissions.sql)，然后启动新版服务；空的新数据库无需执行。脚本按旧权限真实 ID 转换为 `permission_code`，保留权限组、角色及楼栋授权，只迁移启用且未删除的权限绑定。未知编码、孤立绑定或异常外键会在修改业务表前拒绝，需要人工确认；MySQL DDL 隐式提交，迁移中断不能靠事务回滚，需从备份恢复后处理，不要加 `--force`。
+旧版账号表 `accounts`、旧权限表 `permissions` 和旧的数字权限绑定也会阻止启动。空白 V2 库不需要执行历史 SQL。保留旧账号、旧授权或业务数据需要单独制定迁移与核对计划。
 
 ### 2. 配置服务
 
-在项目根目录创建 `config.local`，内容为 JSON。该文件名匹配现有 `.gitignore` 中的 `*.local`，适合保存本地配置。可复制 [config.example.json](config.example.json)，替换 SMTP 配置和数据库账号后使用：
+在项目根目录创建 `config.local`，内容为 JSON。该文件名匹配现有 `.gitignore` 中的 `*.local`，适合保存本地配置。可复制 [config.example.json](config.example.json)，指定新建的 `rent_manager_v2` 并替换 SMTP 配置和数据库账号后使用：
 
 ```json
 {
@@ -69,17 +79,17 @@ CREATE DATABASE rent_manager
       "username": "noreply@example.com",
       "password": "your-smtp-password",
       "from": "noreply@example.com",
-      "from_name": "栖居",
+      "from_name": "租序",
       "timeout": "15s"
     },
     "session_ttl": "720h"
   },
   "admin": {
-    "SuperAdminAccountIDs": []
+    "super_admin_account_ids": []
   },
   "mysql": {
     "instance": "127.0.0.1:3306",
-    "database": "rent_manager",
+    "database": "rent_manager_v2",
     "username": "rent_manager",
     "password": "your-mysql-password",
     "charset": "utf8mb4",
@@ -102,7 +112,7 @@ CREATE DATABASE rent_manager
 | `auth.smtp` | 完全不配置时禁用发码；启用时配置 `host`、`port`、`from`，SMTP 认证的 `username` / `password` 成对配置 |
 | `auth.smtp.timeout` | SMTP 操作超时；465 使用 TLS，其他端口要求 STARTTLS，验证服务端证书 |
 | `auth.session_ttl` | 会话有效时长，支持 `720h` 等字符串；零值默认 30 天，不允许负值 |
-| `admin.SuperAdminAccountIDs` | 允许写入全局权限组及其权限绑定的 authkit 账号 ID 字符串列表，ID 为 64 位小写十六进制；空列表表示无人拥有该管理权限，固定权限目录只读 |
+| `admin.super_admin_account_ids` | 允许写入全局权限组及其权限绑定的 authkit 账号 ID 字符串列表，ID 为 64 位小写十六进制；空列表表示无人拥有该管理权限，固定权限目录只读 |
 | `mysql.instance` | MySQL 的 `host:port`；`pool_size` 控制连接池大小 |
 | `redis.server` | Redis 的 `host:port`；`poolsize` 为连接池大小 |
 
@@ -145,7 +155,7 @@ curl http://localhost:8080/health_check
 
 ## 演示数据
 
-需要体验完整业务及楼栋授权流程时，可在测试数据库执行 [testdata/seed_demo.sql](testdata/seed_demo.sql)。脚本生成 5 个可登录账号、4 栋楼、24 间房及最近三个月的抄表和账单，包含管家、抄表员、财务、只读和撤权场景；执行方式、账号密码及数据范围见 [演示数据说明](testdata/README.md)。
+新库启动后，按[演示数据说明](testdata/README.md)先导入 `testdata/seed_demo.sql`，再执行 `node testdata/seed_bill_snapshots.mjs 8080`。第一步生成 5 个账号、4 栋楼、24 间房、16 份在住租约和表底。第二步调用真实 API 生成月度读数、账单和流水。仅在独立测试环境使用公开演示账号。
 
 ## 接口调用
 
@@ -224,31 +234,47 @@ curl -X DELETE http://localhost:8080/api/auth/session \
 
 ### 接口概览
 
-下表路径均以 `/api` 为前缀。发码、注册、密码登录和验证码登录接口公开，其余接口均校验 authkit 会话令牌。`:id` 等表示路径参数，详细请求和响应字段见 Swagger 及 `internal/app/<业务>/dto.go`。
+下表路径均以 `/api` 为前缀。发码、注册、重设密码、密码登录和验证码登录接口公开，其余接口均校验 authkit 会话令牌。`:id` 等表示路径参数，详细请求和响应字段见 Swagger 及 `internal/app/<业务>/dto.go`。
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | POST | `/auth/email/code` | 发送邮箱验证码 |
 | POST | `/auth/register` | 验证邮箱、设置密码并注册 |
+| POST | `/auth/password-reset` | 使用已有账号的邮箱、验证码和新密码重设密码，撤销旧会话并重新登录 |
+| PATCH | `/auth/account` | 更新当前账号的显示名称 |
 | POST | `/auth/password-login` | 邮箱密码登录 |
 | POST | `/auth/email-login` | 邮箱验证码登录 |
 | GET / DELETE | `/auth/session` | 查询当前账号与会话有效期、撤销当前会话 |
-| GET | `/home` | 首页聚合数据 |
+| GET | `/home` | 首页汇总、收入趋势、临期租约和可定位到房源及月份的待办 |
+| GET | `/home/tasks` | 待办明细，支持房源、任务、费用类型、日期范围和分页 |
+| GET | `/home/report` | 截至 `period_month` 的 12 个月报表，可通过 `unit_id` 限定房源 |
 | GET / POST | `/units` | 单元列表、创建单元 |
 | GET / PUT / DELETE | `/units/:unit_id` | 单元详情、更新、删除 |
-| GET / POST | `/units/:unit_id/rooms` | 单元房间列表、创建房间 |
+| GET / POST | `/units/:unit_id/rooms` | 按房号、房型、出租状态筛选房间或创建房间 |
 | GET / PUT / DELETE | `/rooms/:room_id` | 房间详情、更新、删除 |
+| GET / POST | `/units/:unit_id/tenants` | 读取本房源的在住和已退租档案、登记入住 |
+| GET / PUT | `/units/:unit_id/tenants/:tenant_id` | 查看租约，更新姓名、电话和备注 |
+| POST | `/units/:unit_id/tenants/preview` | 试算入住、续约或调价，返回费用日程和预览摘要 |
+| POST | `/units/:unit_id/tenants/:tenant_id/renew`、`/terms` | 延长租期，或单独调整价格、付款周期与收费项 |
+| GET | `/units/:unit_id/tenants/:tenant_id/account` | 本租约账单、余额、流水、待核对差额和授权可见的押金 |
+| POST | `/units/:unit_id/tenants/:tenant_id/checkout/preview`、`/checkout` | 试算退租与确认交房，支持继续处理已归档租约 |
 | GET / POST | `/room-types` | 房型列表、创建房型 |
 | GET / PUT / DELETE | `/room-types/:room_type_id` | 房型详情、更新、删除 |
 | GET / POST | `/meter-items` | 抄表项列表、创建抄表项 |
-| GET / PUT | `/meter-items/:meter_item_id` | 抄表项详情、更新 |
-| GET / PUT | `/rooms/:room_id/meter-readings` | 查询、保存房间月度抄表 |
-| GET | `/units/:unit_id/meter-readings` | 单元月度抄表汇总 |
-| GET | `/rooms/:room_id/rent-bills`、`/units/:unit_id/rent-bills` | 房间、单元账单列表 |
-| POST | `/rooms/:room_id/rent-bills/generate`、`/units/:unit_id/rent-bills/generate` | 生成月账单 |
-| GET | `/rent-bills/:rent_bill_id` | 账单详情 |
-| POST | `/rent-bills/:rent_bill_id/paid`、`/rent-bills/:rent_bill_id/cancel` | 标记收款、取消账单 |
+| GET / PUT / DELETE | `/meter-items/:meter_item_id` | 收费项详情、更新、删除未使用的非系统项 |
+| GET / PUT | `/rooms/:room_id/meter-readings` | 按租约、计划日和读数类型查询或确认 |
+| POST | `/rooms/:room_id/meter-readings/preview` | 试算读数、补抄差额与可转抵金额 |
+| GET | `/units/:unit_id/meter-readings` | 抄表清单、缺项与汇总 |
+| GET | `/rooms/:room_id/rent-bills`、`/units/:unit_id/rent-bills` | 按房间、房源或租约筛选账单 |
+| GET | `/units/:unit_id/rent-bills/summary` | 返回当前页及完整筛选范围的金额与数量 |
+| POST | `/units/:unit_id/rent-bills/preview`、`/generate` | 预览、选择并分户出账 |
+| GET | `/rent-bills/:rent_bill_id` | 账单冻结明细、后续调整、分配及跟进记录 |
+| POST | `/rent-bills/:rent_bill_id/adjustments`、`/cancel`、`/reissue` | 差额、减免、取消和重开 |
+| POST | `/rent-bills/:rent_bill_id/notify-record`、`/follow-up` | 登记已通知与跟进，不发送消息 |
+| POST | `/units/:unit_id/payments` | 按费用行登记实收、转抵、押金抵账、扣款或退押 |
+| POST | `/payments/:payment_id/reverse`、`/refund` | 冲正误登记或登记实际退款 |
 | GET | `/roles` | 当前账号角色列表 |
+| GET | `/roles/access` | 当前账号的全局管理标记和各受托房源的有效权限 |
 | POST | `/roles/batch` | 批量创建角色 |
 | GET / PUT / DELETE | `/roles/:role_id` | 角色详情、更新、删除 |
 | POST / DELETE | `/roles/:role_id/permission-groups` | 绑定、移除角色权限组 |
@@ -260,16 +286,21 @@ curl -X DELETE http://localhost:8080/api/auth/session \
 
 ### 业务约定
 
-- 月度抄表和账单使用 `period_month`，格式为 `YYYY-MM`。
-- 单元月度抄表默认仅显示当前已出租房间；设置 `include_vacant_records=true` 可同时查看所有空房，包括所选月份尚未录入的空房。空房不计入待录入数量。列表、已录入数量、用量及费用汇总随房间范围同步变化。出租状态使用房间当前状态；系统暂无历史租期，不能还原所选月份的出租情况。
-- 楼栋的 `meter_reading_day` 是每月当月抄表的计划日，可提前录入。首页每月检查当月抄表：计划日前显示待抄表，计划日当天提醒当日完成，之后未完成则提示逾期；短月的 29–31 日按月末处理。抄表日不控制账单月份。
-- 首页优先显示当月抄表提醒，再按月份保留历史未完成事项，最多展示 10 条。当前已出租房间的历史月份已有抄表记录且尚未出账时，缺漏继续提示逾期；已有完整读数的历史月份继续提示待生成账单，不会推测全无记录的历史月份是否出租。待生成账单按对应月份的抄表记录判断，由用户手动生成。待收租按实际 `UNPAID` 账单逐月展示，包含当前已空置房间的旧欠费。
-- 房间 `price`、账单 `base_rent`/`meter_fee`/`total_amount` 和抄表 `fee`/`total_fee` 以整数“分”表示；`unit_price` 单位为“分/计量单位”。首页收入相关字段则按元格式化展示。
-- 抄表项支持 `DIFFERENCE`（本次与上次读数差值）和 `DIRECT`（本次输入值）计费，费用为用量乘单价后四舍五入到分。
-- 差值型抄表首次录入需要基准读数，后续可取此前最新读数；不能录入下降读数或未绑定到房间的抄表项。
-- 月账单由基础租金和抄表费用组成，缺失所需抄表记录时不能生成；单元批量生成只处理已出租房间。生成时保存全部抄表项定义、单价、读数、用量、费用及录入信息的快照，之后修改原记录、调整单价或解绑抄表项不会改变已保存的明细。
-- 账单状态为 `UNPAID`、`PAID`、`CANCELLED`。重新生成可同时更新未付款账单的金额和抄表快照，已付款或已取消的账单会跳过；登记收款和取消保留原快照。
-- 账单详情通过 `rent_bill.view` 返回冻结的 `meter_readings`，不额外要求 `meter_reading.view`。历史无快照账单返回 `null`，生成时未配置抄表项返回 `[]`；历史数据不回填，未付款账单可重新生成以保存当前抄表快照。
+- 金额以整数分传输，单价为分/计量单位。`DIFFERENCE` 使用相邻实读差值，`DIRECT` 使用本期直接填报用量，`FIXED` 使用整数分月费。读数可以为 0，空白表示待补。日期按北京时间，时间戳带时区。
+- 每次入住都获得新 `tenant_id`。房间 `price` 是挂牌价，租约有效条款存入 `tenant_terms`。对月按最初入住日推算，短月取月底，后续恢复原日。到期日含当天，未续签时停止预收，房间仍需明确交还。超期入住可从续租补录实际临时租期，再确认交房。
+- 整月按约定价收取。短月、调价及提前退租按完整租金月天数折算，同月同项合并取整到分。续约补齐原付款组缺少的部分。修改付几从下一完整组起执行，已开月份不重复预收。
+- 每月抄表日独立于房租付款间隔。入住记表底，交房记末值。同日交接沿用同一读数，有间隔时记录房东空置用量。若共用的表底有误，房东在「含退租记录」中打开上一份租约的退租交接读数，预览并确认两户差额。两份租约同时更新，款项分别结算。换表记旧末值及新初值，换价需有分界读数。跨期合并只适用于同一租约、同一表具和费率。
+- 按租约和费用来源逐项查漏。未付、已收均保留原始快照，变更后追加调整。见 `bill_items`、`payments`、`payment_allocations`、`checkout_settlements` 和 `billing_operations`。有效来源唯一，免收保留占用，取消释放占用。
+- `period_month` 为展示和筛选用的计划结算月份。收缴汇总排除取消单，多收只在本单单列。现金按到账或真实退款的发生日统计。冲正修正原交易月份。押金单列，内部抵扣、转抵不计现金。首页和房源卡片的本月净到账均按相同口径。
+- 计划日、通知日、截止日和跟进日各自独立。通知且超过付款截止日的未清余额才算逾期。退租默认计费至交房前一天，房东可明确最后计租日。交房后仍按原租约追收或退还，不把账款转给下一任。
+
+### 写入流程
+
+1. **试算与确认。** 入住时提交 `room_id`、`start_date`、`end_date`、`monthly_rent`、正整数 `rent_payment_months`。`deposit_months` 和 `deposit_amount` 二选一，0 代表免押。`openings` 可填 `meter_item_id` 和 `reading`。将试算参数、返回的 `preview_hash` 和本次唯一 `request_id` 一起发送到入住接口。续租和调价试算还需 `tenant_id`、`version`、`effective_from`，单独调价应设置 `adjust_terms=true` 并填 `reason`。选择 `refresh_items=true` 才会从生效日起采用房间新费率。
+2. **抄表。** 从当日抄表任务取 `tenant_id`、`scheduled_date`、`kind` 和 `revision`。试算后用同一输入和摘要确认。已开单的差额由房东核对，`transfer_credit` 只用于明确同意的转抵。抄表员可提交申请，房东也可暂存待核对。相关租约暂停发单和收款，核对前保留原读数。
+3. **开单。** 单户与批量确认共用 `selections`。每项携带 `room_id`、`tenant_id`、`scheduled_date` 和该组 `preview_hash`。默认合单，可用 `fee_kind` 指定 RENT、METER 或 FIXED 单独出账。确认时沿用对应的费用类型。缺读数默认不选，确认先收已知费用可指定 `allow_missing=true`。批量返回逐户结果，仅处理失败项。旧的按房间直接生成及整单标记已收接口均已停用。
+4. **收退。** 从 `account` 获取 `revision` 和当前账单 `version`。普通到账提交 `amount`、`channel` 和 `allocations`，每行包含 `bill_id`、`amount`、`version`，可指定 `item_id`，`bill_id=0` 表示押金。分配合计必须等于实收，默认优先结水电。退租的实际收退、抵扣和末次读数使用同一份试算输入确认。
+5. **失败重试。** 网络中断时原样重试并复用请求号。更改参数后重新预览并使用新请求号。预览过期或权限已变化时刷新页面，按最新业务状态处理。可执行请求示例见 [完整流程](testdata/verify_workflow.mjs)、[收退验收](testdata/verify_billing.mjs)和[换租验收](testdata/verify_handover.mjs)。
 
 ### 响应与限流
 
@@ -288,7 +319,7 @@ curl -X DELETE http://localhost:8080/api/auth/session \
 - 账号可以管理自己拥有的资源；删除单元及管理单元授权仅限所有者。
 - 访问他人单元的业务数据时，服务检查该单元下的授权角色和权限代码。
 - 角色属于创建它的账号，可以绑定全局权限组；权限组通过 `permission_code` 关联后端固定权限目录，不再保存权限目录表。
-- 普通登录账号可以查询固定权限与全局权限组；权限组及其权限绑定的写入要求账号 ID 位于 `admin.SuperAdminAccountIDs` 中。页面和 API 均不支持新增权限。
+- 普通登录账号可以查询固定权限与全局权限组；权限组及其权限绑定的写入要求账号 ID 位于 `admin.super_admin_account_ids` 中。页面和 API 均不支持新增权限。
 - 楼栋列表无 `unit.view` 时仅返回 `id/name/access_type/is_owner` 作为入口；房间统计和租金字段还分别要求 `room.view`、`rent_bill.view`。首页同样按各楼栋的房间、账单查看权限汇总数据。
 - 角色查询返回 `permission_group_ids`，权限组查询返回 `permission_codes`；权限组绑定、移除接口也传入 `permission_codes`，只接受固定目录中的编码。未绑定时返回空数组。批量授予角色在同一事务内完成，失败时全部回滚。
 - 房型和收费项目的 GET 列表、详情支持 `?unit_id=楼栋ID`，分别校验该楼栋的 `room_type.view`、`meter_item.view` 后读取所有者的共享目录，供授权楼栋选用；不传时仍读取当前账号自己的目录。
@@ -300,7 +331,13 @@ curl -X DELETE http://localhost:8080/api/auth/session \
 被授权账号 → UnitAccountRole → 房源所有者的 Role → PermissionGroup → 固定权限编码
 ```
 
-授予单元角色前，应用服务通过 authkit 的账号仓储校验目标账号是否存在。共享房源时，超级管理员创建权限组并选择固定权限，所有者创建角色并绑定权限组，再将该角色授予目标账号在指定单元使用。固定的 10 个权限及其中文说明统一在 [internal/domain/rbac/permissions.go](internal/domain/rbac/permissions.go) 维护，例如 `unit.view`、`room.manage`、`meter_reading.manage`、`rent_bill.manage`。业务服务按这些代码校验权限；新增功能权限时必须同时更新后端目录和业务校验。
+授权前，服务校验房源所有权、角色归属与启用状态，并通过 authkit 确认目标账号存在。房东不能向自己授权，受托人不能转授权。全局管理员权限只用于维护自定义权限组。
+
+固定的 13 项权限及中文说明见 [权限目录](internal/domain/rbac/permissions.go)。`tenant.view` 可查看该房源的租客联系方式、押金和租约，`tenant.manage` 配合查看权限支持入住、编辑、续租和退租。界面上登记入住还会用到 `room.view` 选择房间。只读和抄表角色不默认获得租客或账单权限。
+
+`rent_bill.view` 可查看已出账快照。`rent_bill.manage` 支持开单、普通收款、取消和重开。通知与跟进也由账单管理人员登记。`rent_bill.collect` 搭配查看权仅允许普通代收。抄表需要 `meter_reading.view`，保存还需要 `meter_reading.manage`。改价还需 `room.manage`。受托管家可交房并提交待结算，只有房东能确认押金处置、减免、转抵、冲正、退款和已出账差额。
+
+创建和编辑角色支持同时传入 `permission_group_ids`，服务以事务更新角色及其权限。更新时省略该字段保留原绑定，显式传空数组可清空。一个角色可以同时选用内置单项权限组和管理员创建的组合权限组。修改角色会影响使用该角色的所有房源，撤销单条房源授权不会改变其他授权。
 
 ## 项目结构
 
@@ -366,17 +403,17 @@ go generate ./api
 
 `make generate` 会依次生成 Gen Query 和 Swagger。生成结果位于 `internal/infra/persistence/mysql/query/` 和 `api/docs/`，不要手工编辑生成文件。业务模型的账号引用使用 `varchar(64)` 和二进制排序规则，抄表人的 `reader_id` 可空；不再关联本项目原 `accounts` 表。authkit 的表由 `authmysql.Models()` 提供，业务表由 `models.AllModels()` 提供。旧整型账号及其业务引用不能通过简单修改列类型变为 authkit 身份；已有数据库需要另行处理历史数据，删除表等破坏性改动需单独提供版本化 SQL。
 
-账单快照存储在 `rent_bills.meter_readings` 可空 JSON 列。已有数据库可在停止写入并备份后执行 [账单抄表快照迁移](migrations/20261010_rent_bill_meter_reading_snapshots.sql)，只增加列，不回填历史账单；新数据库和已由新版 AutoMigrate 增加该列的数据库无需执行。
+计费主流程在 `internal/domain/tenant/calendar.go`、`internal/domain/meterreading/points.go`、`internal/domain/rentbill/` 和 `internal/app/billing/`。写入在 `mysql.BookRepository.Change` 内先锁定房间，再核对版本、费用和资金分配。保留 `rent_bills.meter_readings` 与 `fixed_items` 的冻结快照。无对应项目为 `[]`，缺失历史快照为 `null`。
 
 仓储的 MySQL 集成测试可显式提供 DSN。测试账号需要创建和删除数据库的权限，每个测试会创建独立临时库并在结束时删除，不修改 DSN 中的现有数据库：
 
 ```bash
-RENT_MANAGER_TEST_MYSQL_DSN='root@tcp(127.0.0.1:3306)/?parseTime=true' go test ./internal/infra/persistence/mysql
+RENT_MANAGER_TEST_MYSQL_DSN='root@tcp(127.0.0.1:3306)/?parseTime=true' go test -race -tags=integration -count=1 ./...
+(cd web && pnpm test)
 ```
 
-## 当前限制
+## 使用边界
 
-- 单元列表的 `monthly_rent_amount` 目前来自占位计算，单元详情的预估月收入、房间数和在租数仍有待补充。首页收入按账单月份汇总已收款账单，`monthly_growth` 表示金额差。
-- 当前抄表接口为手工录入；存在导入和自动来源枚举，但尚无对应导入或自动抄表接口。
-- 账单收款接口用于标记状态，尚未接入在线支付。当前没有独立的租客、合同管理接口。
-- `SuperAdmin` 和 `SYSTEM_ALLOW_ALL` 是已有常量；当前全局管理权限以配置中的账号 ID 为准，资源权限按具体代码检查。
+- 同一房间同一计租日归一份租约。首版由房东或获授权人员确认开单和实际收款。自动出账、批量导入和租客自助查单另行安排。
+- 收款、押金和退款是业务登记，系统不发起支付或转账。租约记录不提供电子签章。抄表使用人工录入。
+- 邮箱功能依赖可用的 SMTP，外部邮箱是否送达还需在部署环境验证。演示账号只能用于独立测试库。

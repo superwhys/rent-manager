@@ -104,10 +104,11 @@ func TestRoomRepositoryByteLengthValidation(t *testing.T) {
 	room := createBillingTestRoom(t, db, q, owner, "owned", []int{water.ID})
 	repo := NewRoomRepository(db)
 	room.RoomNo = strings.Repeat("房", 85)
-	stored, err := repo.Update(ctx, owner, room)
+	stored, err := repo.Update(ctx, owner, room.UnitID, room)
 	if err != nil {
 		t.Fatalf("255-byte Update: %v", err)
 	}
+	room.RoomNo = strings.Repeat("间", 85)
 	if _, err := repo.Create(ctx, owner, room); err != nil {
 		t.Fatalf("255-byte Create: %v", err)
 	}
@@ -118,7 +119,7 @@ func TestRoomRepositoryByteLengthValidation(t *testing.T) {
 	if _, err := repo.Create(ctx, owner, &invalid); err == nil {
 		t.Fatal("256-byte Create succeeded")
 	}
-	if _, err := repo.Update(ctx, owner, &invalid); err == nil {
+	if _, err := repo.Update(ctx, owner, room.UnitID, &invalid); err == nil {
 		t.Fatal("256-byte Update succeeded")
 	}
 	count, err := q.Room.WithContext(ctx).Count()

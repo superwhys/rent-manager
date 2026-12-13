@@ -22,6 +22,7 @@ import (
 type authServiceStub struct {
 	sendCode      func(context.Context, authkit.SendCodeInput) error
 	loginEmail    func(context.Context, authkit.EmailLoginInput) (*authkit.LoginResult, error)
+	resetPassword func(context.Context, appauth.RegisterRequest, string) (*authkit.LoginResult, error)
 	register      func(context.Context, appauth.RegisterRequest, string) (*authkit.LoginResult, error)
 	updateAccount func(context.Context, appauth.UpdateAccountRequest) (*authkit.Account, error)
 	loginPassword func(context.Context, authkit.PasswordLoginInput) (*authkit.LoginResult, error)
@@ -49,6 +50,14 @@ func (s authServiceStub) LoginEmail(
 	input authkit.EmailLoginInput,
 ) (*authkit.LoginResult, error) {
 	return s.loginEmail(ctx, input)
+}
+
+func (s authServiceStub) ResetPassword(
+	ctx context.Context,
+	input appauth.RegisterRequest,
+	ip string,
+) (*authkit.LoginResult, error) {
+	return s.resetPassword(ctx, input, ip)
 }
 
 func (s authServiceStub) Register(

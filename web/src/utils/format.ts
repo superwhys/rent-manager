@@ -11,10 +11,26 @@ export function formatMoney(cents: number): string {
 }
 
 export function currentMonth(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  return shanghaiDate().slice(0, 7)
 }
 
 export function formatDate(value: string): string {
-  return new Date(value).toLocaleString('zh-CN', { hour12: false })
+  return new Date(value).toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' })
+}
+
+export function shanghaiDate(now = new Date()): string {
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now)
+}
+
+export function monthLabel(value: string): string {
+  return `${Number(value.slice(5))}月`
+}
+
+export function validMonth(month?: string): month is string {
+  return !!month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)
 }

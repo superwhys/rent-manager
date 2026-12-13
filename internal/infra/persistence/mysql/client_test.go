@@ -131,10 +131,15 @@ func TestBusinessSchemaWithLegacyTimestampDefaults(t *testing.T) {
 			}
 			sqlDB.SetMaxOpenConns(1)
 			t.Cleanup(func() { _ = sqlDB.Close() })
-			if err := db.Exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE'").Error; err != nil {
+			if err := db.Exec(
+				"SET SESSION sql_mode = 'STRICT_TRANS_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE'",
+			).Error; err != nil {
 				t.Fatal(err)
 			}
-			if err := db.Exec("SET SESSION explicit_defaults_for_timestamp = ?", explicitDefaults).Error; err != nil {
+			if err := db.Exec(
+				"SET SESSION explicit_defaults_for_timestamp = ?",
+				explicitDefaults,
+			).Error; err != nil {
 				t.Fatal(err)
 			}
 			if err := db.AutoMigrate(models.AllModels()...); err != nil {
@@ -150,7 +155,8 @@ func TestBusinessSchemaWithLegacyTimestampDefaults(t *testing.T) {
 			if err := db.First(&saved, roomType.ID).Error; err != nil {
 				t.Fatal(err)
 			}
-			if !saved.CreatedAt.Equal(createdAt) || !saved.UpdatedAt.Equal(createdAt) || saved.DeletedAt != nil {
+			if !saved.CreatedAt.Equal(createdAt) || !saved.UpdatedAt.Equal(createdAt) ||
+				saved.DeletedAt != nil {
 				t.Fatal("创建时应填充时间并保留 deleted_at 为 NULL")
 			}
 			updatedAt := createdAt.Add(time.Hour)
@@ -200,9 +206,37 @@ func TestEnsureBuiltinPermissionSchema(t *testing.T) {
 			} else if !errors.Is(err, ErrLegacyPermissionSchema) {
 				t.Fatalf("旧权限结构未拒绝启动: %v", err)
 			}
-			if db.Migrator().HasColumn("permission_group_permissions", "permission_code") != scenario.wantCode {
+			if db.Migrator().
+				HasColumn("permission_group_permissions", "permission_code") !=
+				scenario.wantCode {
 				t.Fatal("启动预检不应修改已有权限绑定")
 			}
 		})
+	}
+}
+
+func TestLegacyAccountPreflightRejectsOriginalTable(t *testing.T) {
+	db := newTestDB(t)
+	if err := db.Exec("CREATE TABLE accounts (id BIGINT PRIMARY KEY)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureBuiltinPermissionSchema(db); !errors.Is(err, ErrLegacyAccountSchema) {
+		t.Fatal("旧整型账号表未能阻止自动迁移")
+	}
+}
+
+func TestEnsureBillingSchemaRefusesOldUniqueIndex(t *testing.T) {
+	db := newTestDB(t)
+	if err := EnsureBillingSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(
+		"CREATE UNIQUE INDEX rentbill_room_id_period_month ON rent_bills (room_id,period_month)",
+	).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(EnsureBillingSchema(db), ErrLegacyBillingSchema) ||
+		!db.Migrator().HasIndex("rent_bills", "rentbill_room_id_period_month") {
+		t.Fatal("未保护原有按月唯一的账单表")
 	}
 }

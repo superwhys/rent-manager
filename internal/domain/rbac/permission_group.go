@@ -5,6 +5,14 @@ import (
 	"time"
 )
 
+const builtinGroupPrefix = "rent.builtin."
+
+func BuiltinGroupCode(permission string) string { return builtinGroupPrefix + permission }
+
+func IsBuiltinGroup(code string) bool {
+	return strings.HasPrefix(strings.ToLower(code), builtinGroupPrefix)
+}
+
 type PermissionGroup struct {
 	ID              int
 	Code            string
@@ -36,6 +44,9 @@ func NewPermissionGroup(params CreatePermissionGroupParams) (*PermissionGroup, e
 }
 
 func (g *PermissionGroup) Validate() error {
+	if IsBuiltinGroup(g.Code) {
+		return ErrBuiltinGroup
+	}
 	if g.Code == "" {
 		return ErrPermissionGroupCodeRequired
 	}

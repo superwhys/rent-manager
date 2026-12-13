@@ -5,23 +5,11 @@ import EmailCodeField from '@/components/auth/EmailCodeField.vue'
 import AppIcon from '@/components/common/AppIcon.vue'
 import { useAuthPage } from '@/composables/useAuthPage'
 import { useEmailCode } from '@/composables/useEmailCode'
-import {
-  emailError,
-  loginPasswordError,
-  verificationCodeError,
-} from '@/utils/authValidation'
+import { emailError, loginPasswordError, verificationCodeError } from '@/utils/authValidation'
 import { errorMessage } from '@/utils/format'
 
-const {
-  auth,
-  route,
-  router,
-  redirect,
-  restoring,
-  restoreError,
-  restore,
-  signal,
-} = useAuthPage()
+const { auth, route, router, redirect, restoring, restoreError, restore, signal } =
+  useAuthPage()
 const method = ref<'password' | 'code'>('password')
 const methods = [
   { value: 'password', label: '密码登录' },
@@ -31,17 +19,14 @@ const email = ref('')
 const password = ref('')
 const code = ref('')
 const busy = ref(false)
+const reveal = ref(false)
 const error = ref('')
 const touched = reactive({ email: false, password: false, code: false })
-const emailValidation = computed(() =>
-  touched.email ? emailError(email.value) : '',
-)
+const emailValidation = computed(() => (touched.email ? emailError(email.value) : ''))
 const passwordValidation = computed(() =>
   touched.password ? loginPasswordError(password.value) : '',
 )
-const codeValidation = computed(() =>
-  touched.code ? verificationCodeError(code.value) : '',
-)
+const codeValidation = computed(() => (touched.code ? verificationCodeError(code.value) : ''))
 const emailCode = useEmailCode(email)
 const { sending, remaining, message, error: sendError } = emailCode
 const disabled = computed(() => busy.value || restoring.value)
@@ -52,6 +37,7 @@ watch([email, method], () => {
   error.value = ''
 })
 watch(method, () => {
+  reveal.value = false
   password.value = ''
   touched.password = false
 })
@@ -67,8 +53,7 @@ async function submit() {
   touched.email = true
   touched.password = method.value === 'password'
   touched.code = method.value === 'code'
-  if (emailValidation.value || passwordValidation.value || codeValidation.value)
-    return
+  if (emailValidation.value || passwordValidation.value || codeValidation.value) return
   busy.value = true
   error.value = ''
   try {
@@ -78,10 +63,7 @@ async function submit() {
         signal,
       )
     } else {
-      await auth.loginWithCode(
-        { email: email.value.trim(), code: code.value },
-        signal,
-      )
+      await auth.loginWithCode({ email: email.value.trim(), code: code.value }, signal)
     }
     if (signal.aborted) return
     password.value = ''
@@ -97,14 +79,13 @@ async function submit() {
 
 <template>
   <AuthShell
-    title="欢迎回到租序"
-    description="登录你的账号，继续打理每一处安心。"
+    title="欢迎回来"
     :restoring="restoring"
     :restore-error="restoreError"
     :expired="Boolean(route.query.expired)"
     @restore="restore"
   >
-    <div class="login-methods" role="group" aria-label="登录方式">
+    <div class="segmented login-methods" role="group" aria-label="登录方式">
       <button
         v-for="option in methods"
         :key="option.value"
@@ -132,30 +113,38 @@ async function submit() {
           :aria-describedby="emailValidation ? 'login-email-error' : undefined"
           @blur="touched.email = true"
         />
-        <small
-          v-if="emailValidation"
-          id="login-email-error"
-          class="auth-error"
-          role="alert"
-        >
+        <small v-if="emailValidation" id="login-email-error" class="auth-error" role="alert">
           {{ emailValidation }}
         </small>
       </div>
       <div v-if="method === 'password'" class="field">
-        <label for="login-password">密码</label>
-        <input
-          id="login-password"
-          v-model="password"
-          type="password"
-          autocomplete="current-password"
-          placeholder="输入账号密码"
-          :disabled="disabled"
-          :aria-invalid="Boolean(passwordValidation)"
-          :aria-describedby="
-            passwordValidation ? 'login-password-error' : undefined
-          "
-          @blur="touched.password = true"
-        />
+        <div class="between password-label">
+          <label for="login-password">密码</label>
+          <RouterLink :to="{ path: '/reset-password', query: { redirect } }"
+            >忘记密码？</RouterLink
+          >
+        </div>
+        <div class="password-input">
+          <input
+            id="login-password"
+            v-model="password"
+            :type="reveal ? 'text' : 'password'"
+            autocomplete="current-password"
+            placeholder="输入账号密码"
+            :disabled="disabled"
+            :aria-invalid="Boolean(passwordValidation)"
+            :aria-describedby="passwordValidation ? 'login-password-error' : undefined"
+            @blur="touched.password = true"
+          />
+          <button
+            type="button"
+            :aria-label="reveal ? '隐藏密码' : '显示密码'"
+            :aria-pressed="reveal"
+            @click="reveal = !reveal"
+          >
+            <AppIcon :name="reveal ? 'hide' : 'eye'" :size="19" />
+          </button>
+        </div>
         <small
           v-if="passwordValidation"
           id="login-password-error"
@@ -185,7 +174,7 @@ async function submit() {
         :disabled="disabled || sending"
         class="auth-submit"
       >
-        登录工作台 <AppIcon name="arrow-right" :size="17" />
+        登录
       </el-button>
     </form>
     <p class="auth-switch">
@@ -204,26 +193,33 @@ async function submit() {
 <style scoped>
 .login-methods {
   display: flex;
-  gap: 0.2rem;
-  padding: 0.25rem;
-  margin-bottom: 1.4rem;
-  border-radius: 0.75rem;
-  background: #eef2ef;
+  margin-bottom: 1.55rem;
 }
 .login-methods button {
   flex: 1;
-  min-height: 3.15rem;
-  padding: 0.5rem;
-  border: 0;
-  border-radius: 0.55rem;
-  background: transparent;
-  color: #697b6e;
-  font-size: 0.82rem;
+  min-height: 2.35rem;
 }
-.login-methods button[aria-pressed='true'] {
-  background: white;
-  color: #285e43;
-  font-weight: 600;
-  box-shadow: 0 1px 4px #254b3712;
+.password-label {
+  font-size: 0.875rem;
+  font-weight: 520;
+}
+.password-label a {
+  font-size: 0.8125rem;
+}
+.password-input {
+  position: relative;
+}
+.password-input #login-password {
+  padding-right: 3.1rem;
+}
+.password-input button {
+  position: absolute;
+  right: 0.1rem;
+  top: 0;
+  width: 2.9rem;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
 }
 </style>

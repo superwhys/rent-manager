@@ -37,6 +37,11 @@ type UpdateParams struct {
 }
 
 type ListQuery struct {
+	FeeKind         string
+	TenantID        int
+	FromDate        string
+	ToDate          string
+	SummaryOnly     bool
 	UnitID          int
 	RoomID          int
 	PeriodMonth     string

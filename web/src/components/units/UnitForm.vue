@@ -2,7 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import type { Unit, UnitInput, UnitMeterItem } from '@/types/units'
-import { formatMoney } from '@/utils/format'
+import MeterItemPicker from '@/components/common/MeterItemPicker.vue'
 
 const props = defineProps<{
   initial?: Unit
@@ -25,9 +25,6 @@ const draft = reactive<UnitInput>({
   address: props.initial?.address ?? '',
   default_meter_item_ids:
     props.initial?.default_meter_items?.map((item) => item.id) ?? [],
-  json_extend: {
-    meter_reading_day: props.initial?.json_extend?.meter_reading_day ?? 1,
-  },
 })
 const meterOptions = computed(() => {
   const items = new Map(props.meterItems.map((item) => [item.id, item]))
@@ -40,7 +37,7 @@ const rules: FormRules = {
     {
       required: true,
       whitespace: true,
-      message: '请输入楼栋名称',
+      message: '请输入房源名称',
       trigger: 'blur',
     },
   ],
@@ -68,16 +65,6 @@ const rules: FormRules = {
       trigger: 'blur',
     },
   ],
-  'json_extend.meter_reading_day': [
-    {
-      required: true,
-      type: 'number',
-      min: 1,
-      max: 31,
-      message: '请选择每月 1–31 日',
-      trigger: 'change',
-    },
-  ],
 }
 
 async function submit() {
@@ -95,7 +82,6 @@ async function submit() {
     city: draft.city.trim(),
     address: draft.address.trim(),
     default_meter_item_ids: [...new Set(meterIDs)],
-    json_extend: { ...draft.json_extend },
   })
 }
 </script>
@@ -110,7 +96,7 @@ async function submit() {
     size="large"
     @submit.prevent="submit"
   >
-    <el-form-item label="楼栋名称" prop="name">
+    <el-form-item label="房源名称" prop="name">
       <el-input
         v-model="draft.name"
         maxlength="255"
@@ -140,39 +126,13 @@ async function submit() {
         placeholder="区、街道及门牌号"
       />
     </el-form-item>
-    <el-form-item label="每月抄表日" prop="json_extend.meter_reading_day">
-      <el-input-number
-        v-model="draft.json_extend.meter_reading_day"
-        :min="1"
-        :max="31"
-        :precision="0"
-      />
-      <p class="muted form-hint">
-        每月抄当月，可提前录入；超过计划日未完成会提示逾期，短月按月末。
-      </p>
-    </el-form-item>
     <el-form-item label="默认收费项目">
-      <el-select
-        v-model="draft.default_meter_item_ids"
-        multiple
-        clearable
-        placeholder="可不选择"
-      >
-        <el-option
-          v-for="item in meterOptions"
-          :key="item.id"
-          :label="item.calc_type === 'FIXED'
-            ? `${item.code} · 固定 ${formatMoney(item.unit_price)}/月`
-            : `${item.code} · ${item.unit}`"
-          :value="item.id"
-        />
-      </el-select>
+      <MeterItemPicker v-model="draft.default_meter_item_ids" :items="meterOptions" :owner="!initial || initial.is_owner" />
       <p v-if="initial && !initial.is_owner" class="muted form-hint">
-        收费项目由楼栋所有者维护；查看选项需要收费项目查看权限。
+        收费项由房东维护，需取得授权后才能查看。
       </p>
       <p class="muted form-hint">
-        新建房间会自动使用这些收费项目。修改后不影响已有房间。
-        固定计费项无需抄表，每月生成账单时自动计入。
+        新房间会自动使用这些收费项，已有房间保持不变。
       </p>
     </el-form-item>
     <el-alert
@@ -185,7 +145,7 @@ async function submit() {
     <div class="form-actions">
       <el-button :disabled="saving" @click="emit('cancel')">取消</el-button>
       <el-button type="primary" native-type="submit" :loading="saving"
-        >保存楼栋</el-button
+        >保存房源</el-button
       >
     </div>
   </el-form>

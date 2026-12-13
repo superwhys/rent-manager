@@ -190,3 +190,16 @@ func (r *grantRepository) GrantUnitRoles(
 	r.called, r.params = true, params
 	return nil, nil
 }
+
+func TestGrantUnitRolesRejectsSelf(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	repo := &grantRepository{}
+	service := NewService(repo, &accountLookup{}, &ownedUnitLookup{}, nil)
+	_, err := service.GrantUnitRoles(
+		appcore.SetAccountIDToContext(t.Context(), id),
+		&UnitAccountRolesCommand{UnitID: 1, AccountID: id, RoleIDs: []int{1}},
+	)
+	if !errors.Is(err, domainrbac.ErrCannotGrantToOwner) || repo.called {
+		t.Fatalf("self grant = %v, called=%v", err, repo.called)
+	}
+}

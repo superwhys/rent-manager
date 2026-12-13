@@ -23,6 +23,13 @@ export const registerEmail = (body: RegisterRequest, signal?: AbortSignal) =>
     signal,
     token: '',
   })
+export const resetPassword = (body: RegisterRequest, signal?: AbortSignal) =>
+  request<LoginResult>('/auth/password-reset', {
+    method: 'POST',
+    body,
+    signal,
+    token: '',
+  })
 export const loginPassword = (
   body: PasswordLoginRequest,
   signal?: AbortSignal,

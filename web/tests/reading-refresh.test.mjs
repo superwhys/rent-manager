@@ -6,13 +6,16 @@ import ts from 'typescript'
 import * as Vue from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
 
-register(`data:text/javascript,${encodeURIComponent(`
+register(
+  `data:text/javascript,${encodeURIComponent(`
   export function resolve(specifier, context, nextResolve) {
     if (specifier.startsWith('@/'))
       specifier = new URL(specifier.slice(2) + '.ts', ${JSON.stringify(new URL('../src/', import.meta.url).href)}).href
     return nextResolve(specifier, context)
   }
-`)}`, import.meta.url)
+`)}`,
+  import.meta.url,
+)
 
 const readings = await import('../src/api/readings.ts')
 const units = await import('../src/stores/units.ts')
@@ -28,6 +31,7 @@ const imports = {
   vue: Vue,
   'element-plus': { ElMessage: { success() {} } },
   '@/api/readings': readings,
+  '@/utils/readings': await import('../src/utils/readings.ts'),
   '@/stores/units': units,
   '@/utils/format': format,
 }
@@ -42,9 +46,16 @@ new Function('require', 'module', 'exports', outputText)(
 )
 const component = { ...componentModule.exports.default, render: () => null }
 const renderer = Vue.createRenderer({
-  insert() {}, remove() {}, createElement: () => ({}), createText: () => ({}),
-  createComment: () => ({}), setText() {}, setElementText() {}, parentNode: () => null,
-  nextSibling: () => null, patchProp() {},
+  insert() {},
+  remove() {},
+  createElement: () => ({}),
+  createText: () => ({}),
+  createComment: () => ({}),
+  setText() {},
+  setElementText() {},
+  parentNode: () => null,
+  nextSibling: () => null,
+  patchProp() {},
 })
 const originalFetch = globalThis.fetch
 const store = units.useUnits()
@@ -56,7 +67,10 @@ beforeEach(() => {
   units.resetUnits()
   store.setSelectedUnit(1)
   requests = []
-  globalThis.fetch = (url) => new Promise((resolve) => { requests.push({ url, resolve }) })
+  globalThis.fetch = (url) =>
+    new Promise((resolve) => {
+      requests.push({ url, resolve })
+    })
   container = {}
   const vnode = Vue.createVNode(component)
   renderer.render(vnode, container)
@@ -153,4 +167,36 @@ test('快速切换范围，迟到的成功和失败都不能覆盖最新结果�
   assert.equal(state.result.total_fee, 400)
   assert.equal(state.loading, false)
   assert.equal(state.error, '')
+})
+
+test('从单户待办查看已录与待录数量时，汇总不会混入其他房间或结算日', async () => {
+  const date = format.shanghaiDate()
+  const slot = (tenant_id, scheduled_date, fee, recorded) => ({
+    tenant_id,
+    scheduled_date,
+    room_id: tenant_id,
+    room_no: String(tenant_id),
+    missing_count: recorded ? 0 : 1,
+    total_fee: fee,
+    readings: [
+      {
+        meter_item: { id: 1, code: '水费', unit: '吨' },
+        usage_amount: fee / 100,
+        fee,
+        is_recorded: recorded,
+      },
+    ],
+  })
+  await finish(0, {
+    ...result(10000),
+    rooms: [slot(2, date, 200, true), slot(1, date, 9800, true), slot(2, '2000-01-16', 0, false)],
+  })
+  state.day = date
+  state.tenantId = 2
+  await Vue.nextTick()
+  assert.equal(state.scopeTotals.total_fee, 200)
+  assert.equal(state.scopeTotals.recorded, 1)
+  assert.equal(state.scopeTotals.missing_count, 0)
+  assert.equal(state.nextMissing, undefined)
+  assert.equal(state.scopeTotals.summaries[0].usage_amount, 2)
 })

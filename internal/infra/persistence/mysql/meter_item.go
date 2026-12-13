@@ -3,9 +3,11 @@ package mysql
 import (
 	"context"
 	"errors"
+	"time"
 
 	"gorm.io/gen/field"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	domainmeteritem "github.com/superwhys/rent-manager/internal/domain/meteritem"
 	"github.com/superwhys/rent-manager/internal/infra/persistence/models"
@@ -102,7 +104,7 @@ func (r *MeterItemRepository) Update(
 	if item.Remark != nil {
 		assignments = append(assignments, m.Remark.Value(*item.Remark))
 	}
-	result, err := m.WithContext(ctx).
+	_, err := m.WithContext(ctx).
 		Where(m.ID.Eq(item.ID), m.AccountID.Eq(item.AccountID), m.DeletedAt.IsNull()).
 		UpdateSimple(assignments...)
 	if err != nil {
@@ -111,10 +113,49 @@ func (r *MeterItemRepository) Update(
 		}
 		return nil, err
 	}
-	if result.RowsAffected == 0 {
-		return nil, domainmeteritem.ErrNotFound
-	}
 	return r.Get(ctx, item.AccountID, item.ID)
+}
+
+func (r *MeterItemRepository) Delete(ctx context.Context, accountID string, id int) error {
+	return query.Use(r.q.UnderlyingDB().WithContext(ctx)).Transaction(func(tx *query.Query) error {
+		item := tx.MeterItem
+		record, err := item.WithContext(ctx).
+			Where(item.ID.Eq(id), item.AccountID.Eq(accountID), item.DeletedAt.IsNull()).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Take()
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return domainmeteritem.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if record.IsSystem {
+			return domainmeteritem.ErrSystemItem
+		}
+		unit, defaults := tx.Unit, tx.UnitMeterItem
+		units, err := defaults.WithContext(ctx).
+			Join(unit, unit.ID.EqCol(defaults.UnitID)).
+			Where(defaults.MeterItemID.Eq(id), unit.DeletedAt.IsNull()).
+			Count()
+		if err != nil {
+			return err
+		}
+		room, items := tx.Room, tx.RoomMeterItem
+		rooms, err := items.WithContext(ctx).
+			Join(room, room.ID.EqCol(items.RoomID)).
+			Where(items.MeterItemID.Eq(id), room.DeletedAt.IsNull()).
+			Count()
+		if err != nil {
+			return err
+		}
+		if rooms+units > 0 {
+			return domainmeteritem.ErrInUse
+		}
+		_, err = item.WithContext(ctx).
+			Where(item.ID.Eq(id), item.AccountID.Eq(accountID)).
+			UpdateSimple(item.DeletedAt.Value(time.Now()))
+		return err
+	})
 }
 
 func toDomainMeterItem(record *models.MeterItem) *domainmeteritem.MeterItem {
@@ -138,4 +179,28 @@ func toDomainMeterItems(records []*models.MeterItem) []*domainmeteritem.MeterIte
 		items = append(items, toDomainMeterItem(record))
 	}
 	return items
+}
+
+// 锁定本次选用的收费项，避免校验通过后、写入绑定前被删除。
+func lockMeterItems(
+	ctx context.Context,
+	tx *query.Query,
+	accountID string,
+	ids []int,
+	missing error,
+) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	m := tx.MeterItem
+	records, err := m.WithContext(ctx).Select(m.ID).
+		Where(m.ID.In(ids...), m.AccountID.Eq(accountID), m.DeletedAt.IsNull()).
+		Clauses(clause.Locking{Strength: "UPDATE"}).Find()
+	if err != nil {
+		return err
+	}
+	if len(records) != len(ids) {
+		return missing
+	}
+	return nil
 }

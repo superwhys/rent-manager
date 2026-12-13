@@ -40,7 +40,7 @@ func ParseUnitConfigJSON(value string) (UnitConfig, error) {
 		return UnitConfig{}, ErrInvalidJsonExtend
 	}
 
-	var config UnitConfig
+	config := DefaultUnitConfig()
 	if err := json.Unmarshal([]byte(value), &config); err != nil {
 		return UnitConfig{}, ErrInvalidJsonExtend
 	}

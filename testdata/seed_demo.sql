@@ -1,5 +1,6 @@
 -- Rent Manager 演示数据（当前业务模型 + authkit v1.9.0，MySQL 8.0+）。
--- 先启动一次当前版本服务完成 AutoMigrate，再选择目标测试数据库执行本文件。
+-- V2 仅在独立空库先启动服务完成 AutoMigrate，再执行本文件。
+-- 成功后运行 node testdata/seed_bill_snapshots.mjs 8080 补齐月度读数、账单与流水。
 -- mysql --default-character-set=utf8mb4 -u <用户名> -p <数据库名> < testdata/seed_demo.sql
 -- 需要目标库 INSERT/SELECT 和 CREATE ROUTINE/ALTER ROUTINE 权限。
 -- 一次性导入；演示账号/邮箱/权限组已存在时会报错并停止，不覆盖已有数据。
@@ -94,7 +95,8 @@ BEGIN
     INSERT INTO tmp_rent_demo_permissions VALUES
         ('unit.view'), ('unit.update'), ('room.view'), ('room.manage'),
         ('room_type.view'), ('meter_item.view'),
-        ('meter_reading.view'), ('meter_reading.manage'), ('rent_bill.view'), ('rent_bill.manage');
+        ('meter_reading.view'), ('meter_reading.manage'), ('rent_bill.view'), ('rent_bill.manage'),
+        ('tenant.view'), ('tenant.manage'), ('rent_bill.collect');
 
     INSERT INTO permission_groups (code, name, description, sort_order, is_active, created_at, updated_at) VALUES
         ('rent_demo.operations', '演示·楼栋运营', '所有当前楼栋业务权限，共享定义仍由业主管理', 100, 1, seed_now, seed_now),
@@ -149,11 +151,11 @@ BEGIN
     INSERT INTO tmp_rent_demo_meter_items VALUES
         (1, owner_id, '演示水费', '吨', 450, 'DIFFERENCE', NULL),
         (2, owner_id, '演示电费', '度', 85, 'DIFFERENCE', NULL),
-        (3, owner_id, '演示物业费', '月', 5000, 'DIRECT', NULL),
+        (3, owner_id, '演示物业费', '月', 5000, 'FIXED', NULL),
         (4, owner_id, '演示燃气费', '立方米', 320, 'DIFFERENCE', NULL),
         (5, other_owner_id, '演示水费', '吨', 500, 'DIFFERENCE', NULL),
         (6, other_owner_id, '演示电费', '度', 80, 'DIFFERENCE', NULL),
-        (7, other_owner_id, '演示物业费', '月', 3000, 'DIRECT', NULL);
+        (7, other_owner_id, '演示物业费', '月', 3000, 'FIXED', NULL);
     INSERT INTO meter_items (code, unit, unit_price, is_system, calc_type, remark, account_id, created_at, updated_at)
     SELECT code, unit, unit_price, 0, calc_type, '演示数据：单价单位为分', account_id, seed_now, seed_now
     FROM tmp_rent_demo_meter_items;
@@ -171,7 +173,7 @@ BEGIN
         (3, owner_id, '演示·银杏公寓', '宝安区演示路 303 号', 180000, NULL),
         (4, other_owner_id, '演示·独立业主公寓', '龙华区演示路 404 号', 160000, NULL);
     INSERT INTO units (name, address, city, province, json_extend, account_id, created_at, updated_at)
-    SELECT name, address, '深圳市', '广东省', '{"meter_reading_day":1}', account_id, seed_now, seed_now
+    SELECT name, address, '深圳市', '广东省', '{}', account_id, seed_now, seed_now
     FROM tmp_rent_demo_units;
     UPDATE tmp_rent_demo_units d JOIN units u ON u.account_id = d.account_id AND u.name = d.name SET d.unit_id = u.id;
     INSERT INTO unit_meter_items (unit_id, meter_item_id)
@@ -215,55 +217,33 @@ BEGIN
     FROM tmp_rent_demo_grants d JOIN tmp_rent_demo_units u ON u.seed_key = d.unit_key
     JOIN tmp_rent_demo_accounts a ON a.seed_key = d.account_key JOIN tmp_rent_demo_roles r ON r.seed_key = d.role_key;
 
-    -- 上上月/上月/本月的水电读数连续；上月梧桐102故意缺物业读数，其他房间均完整。
-    DROP TEMPORARY TABLE IF EXISTS tmp_rent_demo_periods;
-    CREATE TEMPORARY TABLE tmp_rent_demo_periods (period_key INT PRIMARY KEY, first_day DATE, period_month VARCHAR(7));
-    INSERT INTO tmp_rent_demo_periods VALUES
-        (0, DATE_SUB(month_start, INTERVAL 2 MONTH), DATE_FORMAT(DATE_SUB(month_start, INTERVAL 2 MONTH), '%Y-%m')),
-        (1, DATE_SUB(month_start, INTERVAL 1 MONTH), DATE_FORMAT(DATE_SUB(month_start, INTERVAL 1 MONTH), '%Y-%m')),
-        (2, month_start, DATE_FORMAT(month_start, '%Y-%m'));
-    INSERT INTO meter_readings
-        (room_id, meter_item_id, period_month, previous_reading, current_reading, usage_amount,
-         reading_time, reader_id, source, remark, created_at, updated_at)
-    SELECT r.room_id, m.id, p.period_month,
-        CASE
-            WHEN m.calc_type = 'DIRECT' THEN NULL
-            WHEN m.unit = '吨' THEN 100 + r.seed_key * 2 + p.period_key * (8 + MOD(r.seed_key, 5))
-                 + p.period_key * (p.period_key - 1) / 2
-            ELSE 500 + r.seed_key * 10 + p.period_key * (60 + r.seed_key * 3)
-                 + 5 * p.period_key * (p.period_key - 1) / 2 END,
-        CASE
-            WHEN m.calc_type = 'DIRECT' THEN 1
-            WHEN m.unit = '吨' THEN 100 + r.seed_key * 2 + (p.period_key + 1) * (8 + MOD(r.seed_key, 5))
-                 + p.period_key * (p.period_key + 1) / 2
-            ELSE 500 + r.seed_key * 10 + (p.period_key + 1) * (60 + r.seed_key * 3)
-                 + 5 * p.period_key * (p.period_key + 1) / 2 END,
-        CASE WHEN m.calc_type = 'DIRECT' THEN 1 WHEN m.unit = '吨' THEN 8 + MOD(r.seed_key, 5) + p.period_key
-             ELSE 60 + r.seed_key * 3 + p.period_key * 5 END,
-        CAST(p.first_day AS DATETIME),
-        (SELECT account_id FROM tmp_rent_demo_accounts WHERE seed_key = IF(r.unit_key = 1, 3, IF(r.unit_key = 4, 5, 1))),
-        'MANUAL', '演示月度读数', seed_now, seed_now
-    FROM tmp_rent_demo_rooms r CROSS JOIN tmp_rent_demo_periods p
-    JOIN room_meter_items rm ON rm.room_id = r.room_id JOIN meter_items m ON m.id = rm.meter_item_id
-    WHERE r.is_active = 0 AND NOT (p.period_key = 1 AND r.unit_key = 1 AND r.slot_key = 2 AND m.calc_type = 'DIRECT');
+    -- 按真实入住创建租约、冻结收费条款与表底。账单和收款由配套脚本通过 HTTP 写入。
+    INSERT INTO tenants (room_id, name, phone, start_date, end_date, monthly_rent,
+        deposit_amount, deposit_months, last_rent_date, remark, renewals, checkout_remark, created_at, updated_at)
+    SELECT r.room_id, ELT(r.slot_key,'王女士','李先生','林女士','张先生'), '',
+        DATE_FORMAT(DATE_SUB(month_start, INTERVAL 3 MONTH) +
+            INTERVAL ELT(r.slot_key,0,LEAST(DAY(CURRENT_DATE())-1,26),6,20) DAY,'%Y-%m-%d'),
+        DATE_FORMAT(IF(r.slot_key=1,CURRENT_DATE()+INTERVAL 16 DAY,month_start+INTERVAL 9 MONTH-INTERVAL 1 DAY),'%Y-%m-%d'),
+        r.price, r.price * IF(r.slot_key=3,2,1), IF(r.slot_key=3,2,1), '', '演示租约', JSON_ARRAY(), '', seed_now, seed_now
+    FROM tmp_rent_demo_rooms r WHERE r.is_active = 0;
 
-    -- 上月梧桐201读数完整但未出账，102未抄表且未出账；其余存在已付/未付/取消账单。
-    -- 金额从真实演示读数逐项 ROUND 计算，避免账单与抄表数据不一致。
-    INSERT INTO rent_bills
-        (room_id, period_month, base_rent, meter_fee, total_amount, status, paid_at, remark, created_at, updated_at)
-    SELECT r.room_id, p.period_month, r.price, SUM(ROUND(mr.usage_amount * m.unit_price)),
-        r.price + SUM(ROUND(mr.usage_amount * m.unit_price)),
-        CASE WHEN p.period_key = 0 OR r.slot_key = 1 THEN 'PAID'
-             WHEN r.slot_key = 4 AND (p.period_key = 2 OR r.unit_key <> 1) THEN 'CANCELLED'
-             WHEN p.period_key = 1 AND r.slot_key = 3 THEN 'PAID' ELSE 'UNPAID' END,
-        CASE WHEN p.period_key = 0 OR r.slot_key = 1 OR (p.period_key = 1 AND r.slot_key = 3)
-             THEN CAST(p.first_day AS DATETIME) ELSE NULL END,
-        '演示月租账单：含水电及物业费', seed_now, seed_now
-    FROM tmp_rent_demo_rooms r CROSS JOIN tmp_rent_demo_periods p
-    JOIN room_meter_items rm ON rm.room_id = r.room_id JOIN meter_items m ON m.id = rm.meter_item_id
-    JOIN meter_readings mr ON mr.room_id = r.room_id AND mr.meter_item_id = m.id AND mr.period_month = p.period_month
-    WHERE r.is_active = 0 AND NOT (p.period_key = 1 AND r.unit_key = 1 AND r.slot_key IN (2, 3))
-    GROUP BY r.room_id, p.period_month, r.price, p.period_key, r.slot_key, r.unit_key, p.first_day;
+    INSERT INTO tenant_terms (tenant_id,effective_from,monthly_rent,rent_payment_months,payment_from,
+        items,actor_id,reason,created_at)
+    SELECT t.id,t.start_date,t.monthly_rent,IF(r.slot_key IN (2,3),3,1),0,
+        JSON_ARRAYAGG(JSON_OBJECT('id',m.id,'code',m.code,'unit',m.unit,'unit_price',m.unit_price,'calc_type',m.calc_type)),
+        u.account_id,'入住',seed_now
+    FROM tmp_rent_demo_rooms r JOIN tenants t ON t.room_id=r.room_id
+    JOIN units u ON u.id=r.unit_id JOIN room_meter_items rm ON rm.room_id=t.room_id
+    JOIN meter_items m ON m.id=rm.meter_item_id
+    GROUP BY t.id,t.start_date,t.monthly_rent,r.slot_key,u.account_id;
+
+    INSERT INTO meter_readings (room_id,tenant_id,meter_item_id,period_month,point_key,scheduled_date,kind,
+        combined,shared_point_id,current_reading,reading_time,reader_id,source,created_at,updated_at)
+    SELECT t.room_id,t.id,m.id,LEFT(t.start_date,7),CONCAT(t.id,'/',m.id,'/OPEN/',t.start_date),
+        t.start_date,'OPEN',0,0,IF(m.unit='吨',100,500),CAST(t.start_date AS DATETIME),u.account_id,'MANUAL',seed_now,seed_now
+    FROM tmp_rent_demo_rooms r JOIN tenants t ON t.room_id=r.room_id
+    JOIN units u ON u.id=r.unit_id JOIN room_meter_items rm ON rm.room_id=t.room_id
+    JOIN meter_items m ON m.id=rm.meter_item_id WHERE m.calc_type='DIFFERENCE';
 
     COMMIT;
 
@@ -272,11 +252,7 @@ BEGIN
     SELECT u.name AS `楼栋`, u.account_id AS `所有者ID`, u.unit_id AS `楼栋ID`,
            COUNT(r.room_id) AS `房间数`, SUM(r.is_active = 0) AS `已租`, SUM(r.is_active = 1) AS `空房`
     FROM tmp_rent_demo_units u JOIN tmp_rent_demo_rooms r ON r.unit_id = u.unit_id GROUP BY u.seed_key, u.name, u.account_id, u.unit_id;
-    SELECT p.period_month AS `月份`, b.status AS `账单状态`, COUNT(*) AS `数量`, SUM(b.total_amount) / 100 AS `金额_元`
-    FROM tmp_rent_demo_periods p JOIN rent_bills b ON b.period_month = p.period_month
-    JOIN tmp_rent_demo_rooms r ON r.room_id = b.room_id GROUP BY p.period_month, b.status ORDER BY p.period_month, b.status;
-
-    DROP TEMPORARY TABLE tmp_rent_demo_periods, tmp_rent_demo_grants, tmp_rent_demo_rooms,
+    DROP TEMPORARY TABLE tmp_rent_demo_grants, tmp_rent_demo_rooms,
         tmp_rent_demo_room_slots, tmp_rent_demo_units, tmp_rent_demo_meter_items, tmp_rent_demo_room_types,
         tmp_rent_demo_roles, tmp_rent_demo_permissions, tmp_rent_demo_accounts;
 END$$

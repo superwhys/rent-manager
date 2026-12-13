@@ -8,12 +8,14 @@ export interface Role {
 }
 
 export interface RoleInput {
+  permission_group_ids: number[]
   name: string
   is_default_owner: boolean
   is_active?: boolean
 }
 
 export interface PermissionGroup {
+  builtin: boolean
   id: number
   code: string
   name: string

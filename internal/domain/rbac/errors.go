@@ -26,4 +26,6 @@ var (
 	ErrUnitGrantNotFound             = xerr.New(207021, "单元授权记录不存在")
 	ErrForbidden                     = xerr.New(207022, "无权访问")
 	ErrPermissionCodeEmpty           = xerr.New(207023, "权限编码不能为空")
+	ErrBuiltinGroup                  = xerr.New(207024, "内置权限组不能修改")
+	ErrBuiltinGroupConflict          = xerr.New(207025, "已有权限组与内置权限组冲突，请检查权限组编码和绑定")
 )

@@ -1,6 +1,6 @@
 # 租序 · 租赁管理工作台
 
-基于当前 Go 后端的 Vue 3 + TypeScript 租赁工作台。使用 Element Plus、系统字体、浅色分层布局和适量透明材质；支持桌面与移动端、键盘操作及减少动态效果偏好。
+Vue 3、TypeScript 和 Element Plus 构建的房东工作台。宽屏使用自适应侧栏，平板使用紧凑导航，手机使用底部标签栏和表单面板。支持深浅色、键盘操作、减少动态效果和降低透明度。
 
 ## 启动与验证
 
@@ -33,39 +33,40 @@ make build
 
 仅构建前端时，在仓库根目录运行 `make build-web`。`web/dist` 不提交到版本库，因此首次执行 `go run`、`go test` 或 `go build` 前需要先完成这一步；前端修改后需重新构建静态资源和 Go 二进制。
 
-部署只需二进制及原有服务配置，并准备 MySQL、Redis（邮箱功能还需要 SMTP），无需额外部署静态资源或安装 Node.js。配置说明见 [根目录 README](../README.md)。
+V2 部署时成套更新后端和内嵌静态资源，配置独立空白 MySQL 库和 Redis。邮箱功能还需要 SMTP。无需额外部署静态资源或安装 Node.js。配置说明见 [根目录 README](../README.md)。
 
 ## 登录
 
 仅支持邮箱注册与登录。`/register` 需要邮箱验证码和 8–128 字符的密码，注册成功后自动进入工作台；`/login` 可选择密码或邮箱验证码登录已有账号。验证码发出后显示重发倒计时，密码与验证码只保留在页面内存中。会话令牌保存在同源标签页共享的 `localStorage`，新标签页或重新打开浏览器时通过 `/auth/session` 验证后恢复登录。退出登录会调用服务端撤销会话并清除令牌；其他标签页登录、切换账号或清除令牌时，当前页会刷新并重新验证会话。房源选择仍使用当前标签页的 `sessionStorage`，按账号隔离，各标签页独立选择。旧版本的会话存储不迁移，更新后需重新登录一次。
 
-接口为 `POST /auth/email/code`、`POST /auth/register`、`POST /auth/password-login`、`POST /auth/email-login`。请先配置后端 `auth.smtp`，否则发码会明确提示不可用；前端不模拟发送成功。
+忘记密码可从登录页或账号设置进入 `/reset-password`。重设使用新的邮箱验证码，成功后其他设备的会话失效，并在本浏览器重新登录。邮箱验证码依赖服务端 `auth.smtp` 配置。
 
-## 已接入功能
+## 路由
 
-| 页面 | 功能与接口 |
+| 页面 | 能力 |
 | --- | --- |
-| 经营概览 | `/home` 的收入、房源/房间汇总与待办；真实房源列表 |
-| 房源管理 | `/units` 的自有/获授权楼栋、搜索、新增、编辑、删除、默认收费项目、抄表日 |
-| 房间管理 | 单元下房间列表与分页、房型/出租状态筛选、创建、编辑、删除、收费项目、同所有者楼栋迁移 |
-| 账单管理 | 单元账单按月/状态筛选与分页、单房或整栋生成、查看明细、确认收款、取消 |
-| 抄表管理 | 按月查看单元汇总、缺漏筛选、房间读数录入、差值或直接计费；默认仅显示已出租房间，可单选包含所有空房（包括尚未录入的空房），空房不计入待录入 |
-| 角色与授权 | 角色管理、权限组增量绑定/解绑、单元授权与撤销、全局权限目录及管理员写操作 |
-| 设置 | 账号名称修改、账号 ID 复制、计费项新增/修改、房型管理 |
+| `/dashboard` 经营概览 | 实收趋势、空房、租约到期、抄表和收款待办。点击待办进入对应房源、账期和筛选状态 |
+| `/properties` 房源管理 | 自有、受托、搜索、新增编辑和删除，默认收费项、今日应抄和应收房租户数 |
+| `/rooms` 房间管理 | 房号搜索、房型、出租状态筛选，新增房型、设置租金和收费项、登记入住、查看租约 |
+| `/tenants` 租客管理 | 每间房限一份在住租约。姓名和电话均选填，支持押几付几、入住试算、提前续租、分段调价、退租结算、未结跟进及凭据导出 |
+| `/utilities` 月度抄表 | 按入住日逐户安排，支持表底、直接用量、交接、换表、换价、补录差额和复核 |
+| `/bills` 租金账单 | 按租约和日期批量预览，分户出账，支持按行收款、冲正、退款、转抵、催租跟进及 PNG 导出 |
+| `/reports` 经营报表 | 按计划日统计收缴，按发生日统计实际到账。分别导出收缴和筛选后的流水 CSV |
+| `/room-types` 房型 | 账号共享的房型目录，名称按 Unicode 字符计数，上限 12 个字符 |
+| `/meter-items` 收费项 | 差值、直接用量和固定月费，保存单价、修改备注及删除未使用的收费项 |
+| `/users` 角色与授权 | 房东直接勾选权限或选用权限组，按房源分配、撤销或停用角色。全局自定义组仅由管理员维护 |
+| `/settings` 账号设置 | 账号名称、邮箱、会话期限、协作账号 ID 和重设密码 |
 
-租客档案、合同、历史报表、备份恢复尚无对应后端接口；保留页面入口并显示暂未开放，不生成模拟业务数据或假保存结果。
+## 数据与权限
 
-## 契约与边界
-
-- API 层统一处理 `{ code, data, message }` 响应，包括 HTTP 200 中的业务失败。仅认证失效清除会话，权限不足保留登录态。
-- authkit 账号字段为 `ID`、`Username`、`Email`，账号 ID 是 64 位小写十六进制字符串。
-- 房间 `is_active=true` 表示空置，`false` 表示已出租。金额字段按分传输、按元呈现；计费项单价可含小数分。
-- 房源列表的 `monthly_rent_amount` 当前由后端占位计算，前端不展示它。概览收入来自 `/home` 的已收款账单汇总。
-- 后端没有当前超级管理员或有效权限查询接口。普通用户可以浏览目录；全局写操作入口明确标注仅限超级管理员，权限最终由后端校验。
-- 角色与权限组展示当前已绑定的清单；“添加 / 移除”仅选择本次变更项，成功后刷新绑定关系。
-- 房间表单按当前楼栋请求房型与收费项目目录，获授权账号需具备该楼栋的对应查看权限。共享定义仍由所有者维护，下级可在授权楼栋选用。
-- 楼栋列表按权限省略详细资料与统计；页面保留楼栋入口，未授权字段显示为不可查看，不作为零值统计。
-- 分页列表无总数；使用上一页/下一页，不把本页数据计为全量统计。
+- 入口权限由 `/roles/access` 和 `/units` 提供，服务端仍逐项校验。受托人无权访问的房源不显示业务操作。缺少授权字段的统计不会当成 0 元或 0 间处理。
+- 切回工作台时重新检查房源和权限。权限变化后，概览和报表会重新加载。导出账单图片或报表 CSV 前会重新查询服务端，避免导出过时金额或已撤销权限的内容。
+- 房间 `is_active=true` 表示空置，`false` 表示出租。`has_tenant` 表示有未退租的租约，租金和房态需通过租约修改。联系方式不返回到房间列表。
+- 月份按北京时间选择，金额在接口中使用分，在界面中以元显示。非固定单价可以包含小数分。读数支持小数和零，费用按单项四舍五入到分。
+- 开单采用租约当期有效价格和读数。原单冻结，更正时追加差额。状态、期间、房间、租约及费用类型参与服务端汇总，翻页不改变汇总。
+- 提交写入需保留预览摘要、账目版本或账单版本。网络中断时同一输入使用同一请求号。账单图片对租客隐藏内部备注和跟进记录。
+- 租金只预收，水电按月结算。固定月费按每个租金月预收一份。交接默认计租至前一天，房东可明确截止日。押金和待退余额单列，页面不执行转账。
+- 统一处理 HTTP 错误和响应体中的业务错误码。只有认证失效才清除会话。切换账号时丢弃之前房源选择和权限请求的迟到结果。
 
 ## 目录
 
@@ -84,4 +85,12 @@ src/
   style.css             # 共享设计变量与基础样式
 ```
 
-`tests/*.test.mjs` 使用 Node 原生测试运行器覆盖请求错误、会话边界和业务输入校验。浏览器验证使用独立接口夹具，正式应用始终请求真实 API；没有自动启用的演示账号或模拟数据回退。真实邮箱投递与数据库写入仍需使用配置好的后端和有效会话进行端到端验收。
+`tests/*.test.mjs` 使用 Node 原生测试运行器。需要真实 MySQL、Redis 与 authkit 的端到端验证时，请在独立测试库按 [演示和验收说明](../testdata/README.md) 操作。正式应用不会回退到模拟数据。
+
+## 登录插画
+
+[海湾公寓](src/assets/coast.webp) 使用内置 ImageGen 生成并转码为 WebP，随应用打包。生成提示词保留如下。
+
+```text
+Wide 16:10 landscape artwork for the full bleed background of a beautifully designed rental property app. An elegant sunlit modern apartment building at the edge of a tranquil coastal neighborhood in southern China. A distinctive six-story ivory apartment with beautifully rounded balcony slabs and cobalt blue window frames, pale blue reflecting glass, a few warm honey wood accents and potted plants, flanked by airy lush green trees, a quiet street in front catching dappled light. Layered pale blue hills and a hazy distant skyline across a calm blue bay on the right, a few tiny white birds, soft white cumulus. Clear luminous morning. Premium stylized architectural illustration with an exquisite, tangible, finely detailed miniature 3D model feel, restrained textures, realistic proportions, graphic sun and shadow shapes, art directed like a serene, polished modern operating system wallpaper. Composition matters: focus all the distinct architecture at the LEFT third (center of building at x=28%, with its roof at y=28% and ground at y=86%), space above it for blue sky. The right 47% should be visually quiet, light blue open sky and the distant bay with low contrast receding hills. Sky blue, warm ivory, leafy green, sapphire. Seamless edge-to-edge scene. No humans, text, lettering, branding, signage, logos, frames, interface elements or watermarks.
+```

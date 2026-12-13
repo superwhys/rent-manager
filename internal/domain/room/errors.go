@@ -12,4 +12,7 @@ var (
 	ErrInvalidMeterItemID = xerr.New(202007, "抄表项 ID 不合法")
 	ErrMeterItemNotFound  = xerr.New(202008, "抄表项不存在")
 	ErrNotFound           = xerr.New(202009, "房间不存在")
+	ErrHasTenant          = xerr.New(202010, "房态由租约管理，请登记入住、调整租约或办理退租")
+	ErrHasHistory         = xerr.New(202011, "房间已有租约、抄表或账单记录，不能删除或移至其他房源")
+	ErrDuplicateNumber    = xerr.New(202012, "该房源已有相同房号")
 )

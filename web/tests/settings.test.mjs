@@ -37,3 +37,48 @@ test('授权账号必须是完整的 64 位小写十六进制 ID', () => {
     assert.equal(isAccountId(value), false)
   }
 })
+
+test('权限选择自动勾选关联的查看权限，取消查看时同步移除相应管理权限', async () => {
+  const { togglePermission, rolePermissions } = await import('../src/utils/accessValidation.ts')
+  const reading = togglePermission([], 'meter_reading.manage')
+  assert.deepEqual(reading.sort(), ['meter_reading.manage', 'meter_reading.view'])
+  assert.deepEqual(togglePermission(reading, 'meter_reading.view'), [])
+  assert.deepEqual(togglePermission([], 'tenant.manage').sort(), [
+    'room.view',
+    'tenant.manage',
+    'tenant.view',
+  ])
+  const groups = [
+    {
+      id: 1,
+      name: '账单权限',
+      is_active: true,
+      builtin: false,
+      permission_codes: ['rent_bill.view'],
+    },
+    {
+      id: 2,
+      name: '查看账单',
+      is_active: true,
+      builtin: true,
+      permission_codes: ['rent_bill.view'],
+    },
+    {
+      id: 3,
+      name: '管理房间',
+      is_active: true,
+      builtin: true,
+      permission_codes: ['room.manage'],
+    },
+  ]
+  assert.deepEqual(
+    rolePermissions(
+      [
+        { is_active: true, permission_group_ids: [1, 2] },
+        { is_active: false, permission_group_ids: [3] },
+      ],
+      groups,
+    ),
+    ['查看账单'],
+  )
+})

@@ -36,6 +36,7 @@ type Repository interface {
 	GrantUnitRoles(ctx context.Context, params UnitAccountRolesParams) ([]*UnitAccountRole, error)
 	RevokeUnitRoles(ctx context.Context, params UnitAccountRolesParams) error
 	ListUnitGrants(ctx context.Context, query ListUnitGrantsQuery) ([]*UnitAccountRole, error)
+	GrantedPermissions(ctx context.Context, accountID string) (map[int][]string, error)
 	HasUnitPermission(
 		ctx context.Context,
 		accountID string,

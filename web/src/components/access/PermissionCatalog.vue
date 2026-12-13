@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import AppDialog from '@/components/common/AppDialog.vue'
 import AsyncState from '@/components/common/AsyncState.vue'
 import type {
   BindingAction,
@@ -9,6 +10,7 @@ import type {
 } from '@/types/access'
 
 const props = defineProps<{
+  admin: boolean
   groups: PermissionGroup[]
   permissions: Permission[]
   groupsLoading: boolean
@@ -72,7 +74,7 @@ const canSave = computed(
 )
 
 function openEditor() {
-  if (!management.value) return
+  if (!props.admin || !management.value) return
   emit('clearError')
   Object.assign(groupDraft, {
     code: '',
@@ -83,7 +85,7 @@ function openEditor() {
   editor.value = true
 }
 function save() {
-  if (!management.value || !canSave.value) return
+  if (!props.admin || !management.value || !canSave.value) return
   emit('createGroup', {
     ...groupDraft,
     code: groupDraft.code.trim(),
@@ -92,7 +94,7 @@ function save() {
   })
 }
 function openBinding(group: PermissionGroup) {
-  if (!management.value) return
+  if (!props.admin || !management.value) return
   emit('clearError')
   bindingGroup.value = group
   permissionCodes.value = []
@@ -138,6 +140,7 @@ watch(bindingAction, () => {
       </label>
       <button
         class="btn btn-secondary"
+        v-if="admin"
         :aria-pressed="management"
         :disabled="busy"
         @click="management = !management"
@@ -145,7 +148,7 @@ watch(bindingAction, () => {
         {{ management ? '退出管理操作' : '管理权限组' }}
       </button>
     </div>
-    <div v-if="management" class="management-note">
+    <div v-if="admin && management" class="management-note">
       <strong>全局权限组管理</strong>
       <p>更改会影响使用这些权限组的角色。仅超级管理员可提交。</p>
       <div class="row-actions">
@@ -161,7 +164,7 @@ watch(bindingAction, () => {
     <div class="catalog-grid">
       <section class="panel catalog-section">
         <div class="section-heading">
-          <h2>权限组</h2>
+          <h2>自定义权限组</h2>
           <span class="badge">{{ groups.length }}</span>
         </div>
         <AsyncState
@@ -169,6 +172,8 @@ watch(bindingAction, () => {
           :error="groupsError"
           :has-content="visibleGroups.length > 0"
           :empty="!visibleGroups.length"
+          empty-title="没有匹配的权限组"
+          empty-description="房东可以直接在角色中勾选内置权限。"
           @retry="emit('retryGroups')"
         >
           <article
@@ -188,7 +193,7 @@ watch(bindingAction, () => {
               <p class="muted">已绑定：{{ boundPermissionNames(group) }}</p>
             </div>
             <button
-              v-if="management"
+              v-if="admin && management"
               class="btn btn-secondary"
               :disabled="busy"
               @click="openBinding(group)"
@@ -203,7 +208,7 @@ watch(bindingAction, () => {
           <h2>内置权限</h2>
           <span class="badge">{{ permissions.length }}</span>
         </div>
-        <p class="catalog-note muted">系统内置权限，可在权限组中选择并组合授权。</p>
+        <p class="catalog-note muted">房东可以在角色中组合使用下列权限。</p>
         <AsyncState
           :loading="permissionsLoading"
           :error="permissionsError"
@@ -226,7 +231,7 @@ watch(bindingAction, () => {
     </div>
   </section>
 
-  <el-dialog
+  <AppDialog
     :model-value="editor"
     title="新建权限组"
     width="500px"
@@ -286,9 +291,9 @@ watch(bindingAction, () => {
         </button>
       </div>
     </form>
-  </el-dialog>
+  </AppDialog>
 
-  <el-dialog
+  <AppDialog
     :model-value="!!bindingGroup"
     :title="`${bindingGroup?.name ?? ''} · 调整权限`"
     width="520px"
@@ -360,7 +365,7 @@ watch(bindingAction, () => {
         </button>
       </div>
     </form>
-  </el-dialog>
+  </AppDialog>
 </template>
 
 <style scoped>

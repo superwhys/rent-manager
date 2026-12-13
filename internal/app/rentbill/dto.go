@@ -7,6 +7,7 @@ import (
 	appmeteritem "github.com/superwhys/rent-manager/internal/app/meteritem"
 	appmeterreading "github.com/superwhys/rent-manager/internal/app/meterreading"
 	domainrentbill "github.com/superwhys/rent-manager/internal/domain/rentbill"
+	"github.com/superwhys/rent-manager/internal/domain/tenant"
 )
 
 // RoomRentBillsQuery 是房间账单列表查询参数。
@@ -48,14 +49,16 @@ type GenerateUnitRentBillsCommand struct {
 
 // MarkRentBillPaidCommand 是标记账单已收款的请求参数。
 type MarkRentBillPaidCommand struct {
-	RentBillID int        `uri:"rent_bill_id" validate:"required,min=1"`
-	PaidAt     *time.Time `                                             json:"paid_at"`
+	ExpectedAmount *int       `json:"expected_amount" validate:"omitempty,min=0"`
+	RentBillID     int        `                       validate:"required,min=1"  uri:"rent_bill_id"`
+	PaidAt         *time.Time `json:"paid_at"`
 }
 
 // CancelRentBillCommand 是取消账单的请求参数。
 type CancelRentBillCommand struct {
-	RentBillID int     `uri:"rent_bill_id" validate:"required,min=1"`
-	Remark     *string `                                             json:"remark"`
+	ExpectedAmount *int    `json:"expected_amount" validate:"omitempty,min=0"`
+	RentBillID     int     `                       validate:"required,min=1"  uri:"rent_bill_id"`
+	Remark         *string `json:"remark"`
 }
 
 // GeneratedRentBills 表示生成账单的结果。
@@ -66,22 +69,52 @@ type GeneratedRentBills struct {
 
 // RentBillResponse 是租金账单响应。
 type RentBillResponse struct {
-	ID          int        `json:"id"`
-	RoomID      int        `json:"room_id"`
-	PeriodMonth string     `json:"period_month"`
-	BaseRent    int        `json:"base_rent"`
-	MeterFee    int        `json:"meter_fee"`
-	FixedFee    int        `json:"fixed_fee"`
-	TotalAmount int        `json:"total_amount"`
-	Status      string     `json:"status"`
-	PaidAt      *time.Time `json:"paid_at,omitempty"`
-	Remark      *string    `json:"remark,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	TenantID      int        `json:"tenant_id"`
+	Version       int        `json:"version"`
+	RoomNo        string     `json:"room_no,omitempty"`
+	ScheduledDate string     `json:"scheduled_date"`
+	DueDate       string     `json:"due_date"`
+	NotifiedDate  string     `json:"notified_date"`
+	ReplacesID    int        `json:"replaces_id,omitempty"`
+	Settled       int        `json:"settled_amount"`
+	Balance       int        `json:"balance"`
+	Credit        int        `json:"credit"`
+	DaysOverdue   int        `json:"days_overdue"`
+	FollowUpDate  string     `json:"follow_up_date,omitempty"`
+	FollowUp      string     `json:"follow_up,omitempty"`
+	ID            int        `json:"id"`
+	RoomID        int        `json:"room_id"`
+	PeriodMonth   string     `json:"period_month"`
+	BaseRent      int        `json:"base_rent"`
+	MeterFee      int        `json:"meter_fee"`
+	FixedFee      int        `json:"fixed_fee"`
+	TotalAmount   int        `json:"total_amount"`
+	Status        string     `json:"status"`
+	PaidAt        *time.Time `json:"paid_at,omitempty"`
+	Remark        *string    `json:"remark,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
+type BillEntry struct {
+	ID         int       `json:"id"`
+	Kind       string    `json:"kind"`
+	Channel    string    `json:"channel"`
+	Amount     int       `json:"amount"`
+	OccurredAt time.Time `json:"occurred_at"`
 }
 
 // RentBillDetailResponse 是账单详情，费用明细为开单时保存的快照；历史无快照账单返回 null。
 type RentBillDetailResponse struct {
+	PaymentMonths  int                        `json:"rent_payment_months"`
+	DepositMonths  *int                       `json:"deposit_months,omitempty"`
+	OtherBalance   int                        `json:"other_balance"`
+	Cash           int                        `json:"cash"`
+	Internal       int                        `json:"internal"`
+	History        []BillEntry                `json:"history,omitempty"`
+	FollowUps      []domainrentbill.FollowUp  `json:"follow_ups,omitempty"`
+	ReviewRequired bool                       `json:"review_required"`
+	Items          []*domainrentbill.BillItem `json:"items"`
 	RentBillResponse
 	MeterReadings []appmeterreading.MeterReadingLineResponse `json:"meter_readings"`
 	FixedItems    []FixedItemResponse                        `json:"fixed_items"`
@@ -96,7 +129,12 @@ type FixedItemResponse struct {
 
 // ToRentBillDetailResponse 将账单及其冻结抄表明细转换为响应。
 func ToRentBillDetailResponse(bill *domainrentbill.RentBill) RentBillDetailResponse {
-	response := RentBillDetailResponse{RentBillResponse: ToRentBillResponse(bill)}
+	response := RentBillDetailResponse{
+		PaymentMonths:    bill.PaymentMonths,
+		FollowUps:        bill.FollowUps,
+		Items:            bill.Items,
+		RentBillResponse: ToRentBillResponse(bill),
+	}
 	if bill.FixedItems != nil {
 		response.FixedItems = make([]FixedItemResponse, 0, len(bill.FixedItems))
 		for _, item := range bill.FixedItems {
@@ -110,25 +148,32 @@ func ToRentBillDetailResponse(bill *domainrentbill.RentBill) RentBillDetailRespo
 	if bill.MeterReadings == nil {
 		return response
 	}
-	response.MeterReadings = make([]appmeterreading.MeterReadingLineResponse, 0, len(bill.MeterReadings))
+	response.MeterReadings = make(
+		[]appmeterreading.MeterReadingLineResponse,
+		0,
+		len(bill.MeterReadings),
+	)
 	for _, snapshot := range bill.MeterReadings {
 		current := snapshot.CurrentReading
 		readingTime := snapshot.ReadingTime
-		response.MeterReadings = append(response.MeterReadings, appmeterreading.MeterReadingLineResponse{
-			ID:              snapshot.ID,
-			RoomID:          snapshot.RoomID,
-			PeriodMonth:     snapshot.PeriodMonth,
-			MeterItem:       appmeteritem.ToMeterItemResponse(snapshot.MeterItem),
-			PreviousReading: snapshot.PreviousReading,
-			CurrentReading:  &current,
-			UsageAmount:     snapshot.UsageAmount,
-			ReadingTime:     &readingTime,
-			ReaderID:        snapshot.ReaderID,
-			Source:          snapshot.Source,
-			Remark:          snapshot.Remark,
-			Fee:             snapshot.Fee,
-			IsRecorded:      snapshot.IsRecorded,
-		})
+		response.MeterReadings = append(
+			response.MeterReadings,
+			appmeterreading.MeterReadingLineResponse{
+				ID:              snapshot.ID,
+				RoomID:          snapshot.RoomID,
+				PeriodMonth:     snapshot.PeriodMonth,
+				MeterItem:       appmeteritem.ToMeterItemResponse(snapshot.MeterItem),
+				PreviousReading: snapshot.PreviousReading,
+				CurrentReading:  &current,
+				UsageAmount:     snapshot.UsageAmount,
+				ReadingTime:     &readingTime,
+				ReaderID:        snapshot.ReaderID,
+				Source:          snapshot.Source,
+				Remark:          snapshot.Remark,
+				Fee:             snapshot.Fee,
+				IsRecorded:      snapshot.IsRecorded,
+			},
+		)
 	}
 	return response
 }
@@ -142,18 +187,31 @@ type GeneratedRentBillsResponse struct {
 // ToRentBillResponse 将账单领域对象转换为响应。
 func ToRentBillResponse(bill *domainrentbill.RentBill) RentBillResponse {
 	return RentBillResponse{
-		ID:          bill.ID,
-		RoomID:      bill.RoomID,
-		PeriodMonth: bill.PeriodMonth,
-		BaseRent:    bill.BaseRent,
-		MeterFee:    bill.MeterFee,
-		FixedFee:    bill.FixedFee,
-		TotalAmount: bill.TotalAmount,
-		Status:      bill.Status,
-		PaidAt:      bill.PaidAt,
-		Remark:      bill.Remark,
-		CreatedAt:   bill.CreatedAt,
-		UpdatedAt:   bill.UpdatedAt,
+		TenantID:      bill.TenantID,
+		Version:       bill.Version,
+		RoomNo:        bill.RoomNo,
+		ScheduledDate: bill.ScheduledDate,
+		DueDate:       bill.DueDate,
+		NotifiedDate:  bill.NotifiedDate,
+		ReplacesID:    bill.ReplacesID,
+		Settled:       bill.Settled,
+		Balance:       bill.Balance(),
+		Credit:        bill.Credit(),
+		DaysOverdue:   bill.DaysOverdue(tenant.Today()),
+		FollowUpDate:  bill.FollowUpDate,
+		FollowUp:      bill.FollowUp,
+		ID:            bill.ID,
+		RoomID:        bill.RoomID,
+		PeriodMonth:   bill.PeriodMonth,
+		BaseRent:      bill.BaseRent,
+		MeterFee:      bill.MeterFee,
+		FixedFee:      bill.FixedFee,
+		TotalAmount:   bill.TotalAmount,
+		Status:        bill.Status,
+		PaidAt:        bill.PaidAt,
+		Remark:        bill.Remark,
+		CreatedAt:     bill.CreatedAt,
+		UpdatedAt:     bill.UpdatedAt,
 	}
 }
 

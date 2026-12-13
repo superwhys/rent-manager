@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	domainroomtype "github.com/superwhys/rent-manager/internal/domain/roomtype"
 	"github.com/superwhys/rent-manager/internal/infra/persistence/models"
@@ -24,7 +25,7 @@ func (r *RoomTypeRepository) Create(
 	ctx context.Context,
 	roomType *domainroomtype.RoomType,
 ) (*domainroomtype.RoomType, error) {
-	if err := validateByteLength(12, roomType.Name); err != nil {
+	if err := roomType.Validate(); err != nil {
 		return nil, err
 	}
 	record := &models.RoomType{AccountID: roomType.AccountID, Name: roomType.Name}
@@ -81,10 +82,10 @@ func (r *RoomTypeRepository) Update(
 	ctx context.Context,
 	roomType *domainroomtype.RoomType,
 ) (*domainroomtype.RoomType, error) {
-	if err := validateByteLength(12, roomType.Name); err != nil {
+	if err := roomType.Validate(); err != nil {
 		return nil, err
 	}
-	result, err := r.q.RoomType.WithContext(ctx).
+	_, err := r.q.RoomType.WithContext(ctx).
 		Where(r.q.RoomType.ID.Eq(roomType.ID), r.q.RoomType.AccountID.Eq(roomType.AccountID), r.q.RoomType.DeletedAt.IsNull()).
 		Update(r.q.RoomType.Name, roomType.Name)
 	if err != nil {
@@ -93,32 +94,34 @@ func (r *RoomTypeRepository) Update(
 		}
 		return nil, err
 	}
-	if result.RowsAffected == 0 {
-		return nil, domainroomtype.ErrNotFound
-	}
 	return r.Get(ctx, roomType.AccountID, roomType.ID)
 }
 
 func (r *RoomTypeRepository) Delete(ctx context.Context, accountID string, id int) error {
-	roomCount, err := r.q.Room.WithContext(ctx).
-		Where(r.q.Room.RoomTypeID.Eq(id), r.q.Room.DeletedAt.IsNull()).
-		Count()
-	if err != nil {
+	return query.Use(r.q.UnderlyingDB().WithContext(ctx)).Transaction(func(tx *query.Query) error {
+		rt, room := tx.RoomType, tx.Room
+		if _, err := rt.WithContext(ctx).
+			Where(rt.ID.Eq(id), rt.AccountID.Eq(accountID), rt.DeletedAt.IsNull()).
+			Clauses(clause.Locking{Strength: "UPDATE"}).Take(); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return domainroomtype.ErrNotFound
+			}
+			return err
+		}
+		count, err := room.WithContext(ctx).
+			Where(room.RoomTypeID.Eq(id), room.DeletedAt.IsNull()).
+			Count()
+		if err != nil {
+			return err
+		}
+		if count > 0 {
+			return domainroomtype.ErrRoomTypeHasRooms
+		}
+		_, err = rt.WithContext(ctx).
+			Where(rt.ID.Eq(id), rt.AccountID.Eq(accountID)).
+			Update(rt.DeletedAt, time.Now())
 		return err
-	}
-	if roomCount > 0 {
-		return domainroomtype.ErrRoomTypeHasRooms
-	}
-	result, err := r.q.RoomType.WithContext(ctx).
-		Where(r.q.RoomType.ID.Eq(id), r.q.RoomType.AccountID.Eq(accountID), r.q.RoomType.DeletedAt.IsNull()).
-		Update(r.q.RoomType.DeletedAt, time.Now())
-	if err != nil {
-		return err
-	}
-	if result.RowsAffected == 0 {
-		return domainroomtype.ErrNotFound
-	}
-	return nil
+	})
 }
 
 func toDomainRoomType(record *models.RoomType) *domainroomtype.RoomType {

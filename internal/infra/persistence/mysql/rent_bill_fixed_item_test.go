@@ -147,7 +147,12 @@ func TestRentBillRepositoryRegenerationReplacesOnlyUnpaidFixedSnapshots(t *testi
 				BaseRent: 100000, FixedFee: 1500, TotalAmount: 101500, FixedItems: newItems,
 			}
 			for range 2 {
-				result, err := repo.SaveGeneratedBills(ctx, owner, []*domainrentbill.RentBill{generated})
+				result, err := repo.SaveGeneratedBills(
+					ctx,
+					owner,
+					room.UnitID,
+					[]*domainrentbill.RentBill{generated},
+				)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -166,7 +171,12 @@ func TestRentBillRepositoryRegenerationReplacesOnlyUnpaidFixedSnapshots(t *testi
 			if status == domainrentbill.StatusUnpaid {
 				generated.FixedFee, generated.TotalAmount = 0, 100000
 				generated.FixedItems = []domainrentbill.FixedItemSnapshot{}
-				result, err := repo.SaveGeneratedBills(ctx, owner, []*domainrentbill.RentBill{generated})
+				result, err := repo.SaveGeneratedBills(
+					ctx,
+					owner,
+					room.UnitID,
+					[]*domainrentbill.RentBill{generated},
+				)
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -4,6 +4,9 @@ const (
 	PermissionUnitView   = "unit.view"
 	PermissionUnitUpdate = "unit.update"
 
+	PermissionTenantView   = "tenant.view"
+	PermissionTenantManage = "tenant.manage"
+
 	PermissionRoomView   = "room.view"
 	PermissionRoomManage = "room.manage"
 
@@ -18,8 +21,9 @@ const (
 	PermissionMeterReadingView   = "meter_reading.view"
 	PermissionMeterReadingManage = "meter_reading.manage"
 
-	PermissionRentBillView   = "rent_bill.view"
-	PermissionRentBillManage = "rent_bill.manage"
+	PermissionRentBillView    = "rent_bill.view"
+	PermissionRentBillManage  = "rent_bill.manage"
+	PermissionRentBillCollect = "rent_bill.collect"
 
 	SystemRoleSuperAdmin                = "SuperAdmin"
 	SystemPermissionAllowAllCode        = "SYSTEM_ALLOW_ALL"
@@ -37,6 +41,9 @@ var builtinPermissions = [...]Permission{
 	{Code: PermissionMeterReadingView, Description: "查看月度抄表"},
 	{Code: PermissionMeterReadingManage, Description: "保存月度读数"},
 	{Code: PermissionMeterItemView, Description: "查看楼栋所有者的共享收费项目"},
+	{Code: PermissionTenantView, Description: "查看租客、联系方式与租约"},
+	{Code: PermissionTenantManage, Description: "登记入住、修改租约、续租和退租"},
+	{Code: PermissionRentBillCollect, Description: "登记账单收款，不含开单、取消、退押和退款"},
 }
 
 // BuiltinPermissions 返回业务代码支持的固定权限目录副本。

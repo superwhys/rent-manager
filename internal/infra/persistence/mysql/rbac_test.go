@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	domainrbac "github.com/superwhys/rent-manager/internal/domain/rbac"
+	domainunit "github.com/superwhys/rent-manager/internal/domain/unit"
 	"github.com/superwhys/rent-manager/internal/infra/persistence/models"
 )
 
@@ -437,4 +438,49 @@ func seedRBACUnit(t *testing.T, db *gorm.DB) (string, string, *models.Unit) {
 		t.Fatal(err)
 	}
 	return owner, target, unit
+}
+
+func TestGrantRequiresOwnerRoleAndGrantor(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	owner, target, unit := seedRBACUnit(t, db)
+	role := &models.Role{AccountID: testAccountID("other-owner"), Name: "外部角色"}
+	group := &models.PermissionGroup{Code: "view", Name: "查看"}
+	if err := db.Create(role).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(group).Error; err != nil {
+		t.Fatal(err)
+	}
+	grant := &models.UnitAccountRole{
+		UnitID:             unit.ID,
+		RoleID:             role.ID,
+		GrantedByAccountID: owner,
+		AccountID:          target,
+	}
+	for _, record := range []any{grant, &models.RolePermissionGroup{RoleID: role.ID, PermissionGroupID: group.ID}, &models.PermissionGroupPermission{PermissionGroupID: group.ID, PermissionCode: domainrbac.PermissionUnitView}} {
+		if err := db.Create(record).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewRBACRepository(db)
+	assertBlocked := func() {
+		t.Helper()
+		ok, err := repo.HasUnitPermission(ctx, target, unit.ID, domainrbac.PermissionUnitView)
+		if ok || err != nil {
+			t.Errorf("inconsistent grant accepted: %v, %v", ok, err)
+		}
+		units, err := NewUnitRepository(db).List(ctx, domainunit.ListQuery{AccountID: target})
+		if err != nil || len(units) > 0 {
+			t.Errorf("inconsistent list: %+v, %v", units, err)
+		}
+	}
+	assertBlocked()
+	if err := db.Model(role).Update("account_id", owner).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(grant).Update("granted_by_account_id", target).Error; err != nil {
+		t.Fatal(err)
+	}
+	assertBlocked()
 }

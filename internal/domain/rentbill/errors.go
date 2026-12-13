@@ -19,4 +19,5 @@ var (
 	ErrBillsRequired       = xerr.New(206014, "租金账单不能为空")
 	ErrMeterReadingMissing = xerr.New(206015, "抄表未完成，不能生成账单")
 	ErrInvalidFixedFee     = xerr.New(206016, "固定费用金额不合法")
+	ErrBillChanged         = xerr.New(206017, "账单金额或状态已变更，请刷新后重新确认")
 )

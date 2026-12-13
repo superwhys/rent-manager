@@ -23,9 +23,13 @@ type UpdateParams struct {
 }
 
 type ListQuery struct {
-	UnitID     int
-	RoomTypeID int
-	IsActive   *bool
-	Limit      int
-	Offset     int
+	IncludeDeposit bool
+	RoomNo         string
+	IncludeTenancy bool
+	UnitID         int
+	RoomTypeID     int
+	IsActive       *bool
+	Limit          int
+	Offset         int
+	SkipMeterItems bool
 }

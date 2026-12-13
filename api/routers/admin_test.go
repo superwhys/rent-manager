@@ -46,7 +46,7 @@ func TestAdminRouterListsBuiltinPermissionsWithoutRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := domainrbac.BuiltinPermissions()
-	if recorder.Code != http.StatusOK || body.Code != 0 || len(body.Data) != 10 {
+	if recorder.Code != http.StatusOK || body.Code != 0 || len(body.Data) != len(want) {
 		t.Fatalf("unexpected catalog: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 	for i, permission := range body.Data {

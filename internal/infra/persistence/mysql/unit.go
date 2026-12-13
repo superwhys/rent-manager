@@ -26,27 +26,8 @@ func (r *UnitRepository) Create(
 	ctx context.Context,
 	unit *domainunit.Unit,
 ) (*domainunit.Unit, error) {
-	if err := r.ensureMeterItemsInAccount(
-		ctx,
-		unit.AccountID,
-		unit.DefaultMeterItemIDs,
-	); err != nil {
-		return nil, err
-	}
 	jsonExtend, err := unit.Config.JSONString()
 	if err != nil {
-		return nil, err
-	}
-	if err := validateByteLength(
-		255,
-		unit.Name,
-		unit.Address,
-		unit.City,
-		unit.Province,
-	); err != nil {
-		return nil, err
-	}
-	if err := validateByteLength(2048, jsonExtend); err != nil {
 		return nil, err
 	}
 	record := &models.Unit{
@@ -58,6 +39,9 @@ func (r *UnitRepository) Create(
 		JSONExtend: jsonExtend,
 	}
 	err = query.Use(r.q.UnderlyingDB().WithContext(ctx)).Transaction(func(tx *query.Query) error {
+		if err := validateUnitWrite(ctx, tx, unit, jsonExtend); err != nil {
+			return err
+		}
 		if err := tx.Unit.WithContext(ctx).Create(record); err != nil {
 			return err
 		}
@@ -141,10 +125,12 @@ func (r *UnitRepository) grantedUnitPredicate(ctx context.Context, accountID str
 	return gen.Exists(grant.WithContext(ctx).Where(
 		grant.UnitID.EqCol(r.q.Unit.ID),
 		grant.AccountID.Eq(accountID),
+		grant.GrantedByAccountID.EqCol(r.q.Unit.AccountID),
 		grant.Status.Eq("active"),
 		grant.DeletedAt.IsNull(),
 		gen.Exists(role.WithContext(ctx).Where(
 			role.ID.EqCol(grant.RoleID),
+			role.AccountID.EqCol(grant.GrantedByAccountID),
 			role.IsActive.Is(true),
 			role.DeletedAt.IsNull(),
 		)),
@@ -155,27 +141,8 @@ func (r *UnitRepository) Update(
 	ctx context.Context,
 	unit *domainunit.Unit,
 ) (*domainunit.Unit, error) {
-	if err := r.ensureMeterItemsInAccount(
-		ctx,
-		unit.AccountID,
-		unit.DefaultMeterItemIDs,
-	); err != nil {
-		return nil, err
-	}
 	jsonExtend, err := unit.Config.JSONString()
 	if err != nil {
-		return nil, err
-	}
-	if err := validateByteLength(
-		255,
-		unit.Name,
-		unit.Address,
-		unit.City,
-		unit.Province,
-	); err != nil {
-		return nil, err
-	}
-	if err := validateByteLength(2048, jsonExtend); err != nil {
 		return nil, err
 	}
 	err = query.Use(r.q.UnderlyingDB().WithContext(ctx)).Transaction(func(tx *query.Query) error {
@@ -188,6 +155,9 @@ func (r *UnitRepository) Update(
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return domainunit.ErrNotFound
 			}
+			return err
+		}
+		if err := validateUnitWrite(ctx, tx, unit, jsonExtend); err != nil {
 			return err
 		}
 		_, err := u.WithContext(ctx).
@@ -214,48 +184,57 @@ func (r *UnitRepository) Update(
 }
 
 func (r *UnitRepository) Delete(ctx context.Context, accountID string, id int) error {
-	room := r.q.Room
-	count, err := room.WithContext(ctx).
-		Where(room.UnitID.Eq(id), room.DeletedAt.IsNull()).
-		Count()
-	if err != nil {
+	return query.Use(r.q.UnderlyingDB().WithContext(ctx)).Transaction(func(tx *query.Query) error {
+		u, room := tx.Unit, tx.Room
+		if _, err := u.WithContext(ctx).
+			Where(u.ID.Eq(id), u.AccountID.Eq(accountID), u.DeletedAt.IsNull()).
+			Clauses(clause.Locking{Strength: "UPDATE"}).Take(); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return domainunit.ErrNotFound
+			}
+			return err
+		}
+		count, err := room.WithContext(ctx).
+			Where(room.UnitID.Eq(id), room.DeletedAt.IsNull()).
+			Count()
+		if err != nil {
+			return err
+		}
+		if count > 0 {
+			return domainunit.ErrUnitHasRooms
+		}
+		_, err = u.WithContext(ctx).
+			Where(u.ID.Eq(id), u.AccountID.Eq(accountID)).
+			UpdateSimple(u.DeletedAt.Value(time.Now()))
 		return err
-	}
-	if count > 0 {
-		return domainunit.ErrUnitHasRooms
-	}
-	u := r.q.Unit
-	result, err := u.WithContext(ctx).
-		Where(u.ID.Eq(id), u.AccountID.Eq(accountID), u.DeletedAt.IsNull()).
-		UpdateSimple(u.DeletedAt.Value(time.Now()))
-	if err != nil {
-		return err
-	}
-	if result.RowsAffected == 0 {
-		return domainunit.ErrNotFound
-	}
-	return nil
+	})
 }
 
-func (r *UnitRepository) ensureMeterItemsInAccount(
+func validateUnitWrite(
 	ctx context.Context,
-	accountID string,
-	ids []int,
+	tx *query.Query,
+	unit *domainunit.Unit,
+	jsonExtend string,
 ) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	item := r.q.MeterItem
-	count, err := item.WithContext(ctx).
-		Where(item.ID.In(ids...), item.AccountID.Eq(accountID), item.DeletedAt.IsNull()).
-		Count()
-	if err != nil {
+	if err := lockMeterItems(
+		ctx,
+		tx,
+		unit.AccountID,
+		unit.DefaultMeterItemIDs,
+		domainunit.ErrMeterItemNotFound,
+	); err != nil {
 		return err
 	}
-	if count != int64(len(ids)) {
-		return domainunit.ErrMeterItemNotFound
+	if err := validateByteLength(
+		255,
+		unit.Name,
+		unit.Address,
+		unit.City,
+		unit.Province,
+	); err != nil {
+		return err
 	}
-	return nil
+	return validateByteLength(2048, jsonExtend)
 }
 
 func replaceUnitMeterItems(ctx context.Context, q *query.Query, unitID int, ids []int) error {

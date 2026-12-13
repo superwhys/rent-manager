@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
+import { useTaskRows } from '@/composables/useTaskRows'
+import { debtByRoom } from '@/utils/tasks'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { createRoom, deleteRoom, listRooms, updateRoom } from '@/api/rooms'
 import { listRoomTypes } from '@/api/roomTypes'
@@ -9,12 +11,15 @@ import { errorMessage, formatMoney } from '@/utils/format'
 import type { Room, RoomUpdateInput } from '@/types/rooms'
 import type { RoomType } from '@/types/roomTypes'
 import type { Unit, UnitMeterItem } from '@/types/units'
+import AppDialog from '@/components/common/AppDialog.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import AsyncState from '@/components/common/AsyncState.vue'
 import AppIcon from '@/components/common/AppIcon.vue'
 import RoomForm from '@/components/rooms/RoomForm.vue'
 
+const props = defineProps<{ newRoom?: boolean; vacant?: boolean }>()
 const {
+  can,
   units,
   selectedUnitId,
   selectedUnit,
@@ -22,13 +27,34 @@ const {
   error: unitsError,
   loadUnits,
 } = useUnits()
+const collectTasks = useTaskRows('collect', () =>
+  can('rent_bill.view') ? selectedUnitId.value : undefined,
+)
+const balances = computed(() => collectTasks.value && debtByRoom(collectTasks.value))
 const rooms = ref<Room[]>([])
 const roomTypes = ref<RoomType[]>([])
 const meterItems = ref<UnitMeterItem[]>([])
 const loading = ref(false)
 const error = ref('')
 const dictionaryError = ref('')
-const statusFilter = ref<'all' | 'vacant' | 'rented'>('all')
+const statusFilter = ref<'all' | 'vacant' | 'rented'>(props.vacant ? 'vacant' : 'all')
+const filters = [
+  { value: 'all', label: '全部' },
+  { value: 'rented', label: '已出租' },
+  { value: 'vacant', label: '空置' },
+] as const
+const search = ref('')
+const appliedSearch = ref('')
+const manage = computed(() => can('room.manage'))
+const availableUnits = computed(() => units.value.filter((u) => can('room.manage', u)))
+const counts = computed(() => {
+  const { room_count: all, rented_count: rented } = selectedUnit.value ?? {}
+  return {
+    all,
+    rented,
+    vacant: all !== undefined && rented !== undefined ? all - rented : undefined,
+  }
+})
 const typeFilter = ref<number>()
 const page = ref(0)
 const pageSize = 20
@@ -37,9 +63,7 @@ let requestVersion = 0
 let dictionaryVersion = 0
 let disposed = false
 let roomsUnitId: number | undefined
-const typeNames = computed(
-  () => new Map(roomTypes.value.map((type) => [type.id, type.name])),
-)
+const typeNames = computed(() => new Map(roomTypes.value.map((type) => [type.id, type.name])))
 const formVisible = ref(false)
 const editing = ref<Room>()
 const formUnit = ref<Unit>()
@@ -47,7 +71,6 @@ const formKey = ref(0)
 const saving = ref(false)
 const formError = ref('')
 const deleting = ref<number>()
-const changingStatus = ref<number>()
 
 async function loadRooms() {
   const version = ++requestVersion
@@ -68,12 +91,10 @@ async function loadRooms() {
   try {
     const result = await listRooms(unitId, {
       limit: pageSize + 1,
+      room_no: appliedSearch.value || undefined,
       offset: page.value * pageSize,
       room_type_id: typeFilter.value,
-      is_active:
-        statusFilter.value === 'all'
-          ? undefined
-          : statusFilter.value === 'vacant',
+      is_active: statusFilter.value === 'all' ? undefined : statusFilter.value === 'vacant',
     })
     if (version !== requestVersion || disposed) return
     rooms.value = result.slice(0, pageSize)
@@ -94,8 +115,8 @@ async function loadDictionaries() {
   const unitId = selectedUnitId.value
   if (!unitId) return
   const results = await Promise.allSettled([
-    listRoomTypes({ unit_id: unitId }),
-    listMeterItems({ unit_id: unitId }),
+    can('room_type.view') ? listRoomTypes({ unit_id: unitId }) : Promise.resolve([]),
+    can('meter_item.view') ? listMeterItems({ unit_id: unitId }) : Promise.resolve([]),
   ])
   if (disposed || version !== dictionaryVersion) return
   const [types, meters] = results
@@ -103,12 +124,11 @@ async function loadDictionaries() {
   if (meters.status === 'fulfilled') meterItems.value = meters.value
   const failures = results.filter((result) => result.status === 'rejected')
   if (failures.length)
-    dictionaryError.value =
-      '房型或收费项目加载失败，已有房间仍可查看。请重试加载。'
+    dictionaryError.value = '房型或收费项目加载失败，已有房间仍可查看。请重试加载。'
 }
 
 watch(
-  [selectedUnitId, statusFilter, typeFilter],
+  [selectedUnitId, statusFilter, typeFilter, appliedSearch],
   () => {
     page.value = 0
     void loadRooms()
@@ -117,9 +137,11 @@ watch(
 )
 watch(
   selectedUnitId,
-  () => {
+  (_, previous) => {
     typeFilter.value = undefined
-    if (!saving.value) formVisible.value = false
+    search.value = appliedSearch.value = ''
+    if (!previous && props.newRoom && manage.value) openForm()
+    else if (!saving.value) formVisible.value = false
     void loadDictionaries()
   },
   { immediate: true },
@@ -130,18 +152,13 @@ onUnmounted(() => {
 })
 
 function changePage(direction: number) {
-  if (
-    loading.value ||
-    changingStatus.value !== undefined ||
-    page.value + direction < 0
-  )
-    return
+  if (loading.value || page.value + direction < 0) return
   page.value += direction
   void loadRooms()
 }
 
 function openForm(room?: Room) {
-  if (!selectedUnit.value || changingStatus.value !== undefined) return
+  if (!selectedUnit.value) return
   editing.value = room
   formUnit.value = selectedUnit.value
   formError.value = ''
@@ -158,7 +175,7 @@ async function saveRoom(input: RoomUpdateInput) {
   try {
     if (roomId) await updateRoom(roomId, input)
     else {
-      const { is_active: _status, unit_id: _unitId, ...createInput } = input
+      const { unit_id: _unitId, ...createInput } = input
       await createRoom(unitId, createInput)
     }
   } catch (err) {
@@ -167,26 +184,27 @@ async function saveRoom(input: RoomUpdateInput) {
   } finally {
     saving.value = false
   }
+  if (disposed) return
+  if (unitId !== selectedUnitId.value) {
+    formVisible.value = false
+    await loadUnits()
+    return
+  }
   formVisible.value = false
   ElMessage.success('房间已保存')
   await Promise.all([loadRooms(), loadUnits()])
-  if (error.value || unitsError.value)
-    ElMessage.warning('房间已保存，部分数据刷新失败，请重试')
+  if (error.value || unitsError.value) ElMessage.warning('房间已保存，部分数据刷新失败，请重试')
 }
 
 async function removeRoom(room: Room) {
-  if (deleting.value !== undefined || changingStatus.value !== undefined) return
+  if (deleting.value !== undefined) return
   deleting.value = room.id
   try {
-    await ElMessageBox.confirm(
-      `确认删除 ${room.room_no} 房间？删除后无法恢复。`,
-      '删除房间',
-      {
-        confirmButtonText: '删除房间',
-        cancelButtonText: '保留房间',
-        type: 'warning',
-      },
-    )
+    await ElMessageBox.confirm(`确认删除 ${room.room_no} 房间？删除后无法恢复。`, '删除房间', {
+      confirmButtonText: '删除房间',
+      cancelButtonText: '保留房间',
+      type: 'warning',
+    })
   } catch {
     deleting.value = undefined
     return
@@ -202,141 +220,61 @@ async function removeRoom(room: Room) {
   ElMessage.success('房间已删除')
   if (rooms.value.length === 1 && page.value > 0) page.value -= 1
   await Promise.all([loadRooms(), loadUnits()])
-  if (error.value || unitsError.value)
-    ElMessage.warning('房间已删除，部分数据刷新失败，请重试')
-}
-
-async function toggleRoomStatus(room: Room) {
-  if (
-    changingStatus.value !== undefined ||
-    saving.value ||
-    deleting.value !== undefined ||
-    formVisible.value ||
-    loading.value ||
-    unitsLoading.value ||
-    disposed ||
-    room.unit_id !== selectedUnitId.value
-  )
-    return
-  const unitId = room.unit_id
-  changingStatus.value = room.id
-  try {
-    let updated: Room
-    try {
-      updated = await updateRoom(room.id, { is_active: !room.is_active })
-    } catch (err) {
-      if (!disposed && selectedUnitId.value === unitId)
-        ElMessage.error(errorMessage(err))
-      return
-    }
-    if (disposed) return
-    if (selectedUnitId.value !== unitId) {
-      await loadUnits()
-      return
-    }
-    const currentRoom = rooms.value.find((item) => item.id === room.id)
-    if (currentRoom) currentRoom.is_active = updated.is_active
-    ElMessage.success(
-      `${room.room_no} 房间已设为${updated.is_active ? '空置' : '已出租'}`,
-    )
-    if (
-      statusFilter.value !== 'all' &&
-      (statusFilter.value === 'vacant') !== updated.is_active &&
-      rooms.value.length === 1 &&
-      rooms.value[0]?.id === room.id &&
-      page.value > 0
-    )
-      page.value -= 1
-    await Promise.all([loadRooms(), loadUnits()])
-    if (
-      !disposed &&
-      selectedUnitId.value === unitId &&
-      (error.value || unitsError.value)
-    )
-      ElMessage.warning('出租状态已更新，部分数据刷新失败，请重试')
-  } finally {
-    changingStatus.value = undefined
-  }
+  if (error.value || unitsError.value) ElMessage.warning('房间已删除，部分数据刷新失败，请重试')
 }
 </script>
 
 <template>
   <div>
-    <PageHeader
-      title="房间管理"
-      :description="
-        selectedUnit
-          ? `${selectedUnit.name} · 安排好每一间房`
-          : '选择楼栋，查看房间与出租状态。'
-      "
-    >
-      <template #actions>
+    <PageHeader title="房间管理">
+      <template v-if="manage" #actions>
         <el-button type="primary" :disabled="!selectedUnit" @click="openForm()"
-          ><AppIcon name="plus" />新增房间</el-button
+          ><AppIcon name="plus" :size="18" />新增房间</el-button
         >
       </template>
     </PageHeader>
-
-    <div v-if="selectedUnit" class="room-summary panel">
-      <div class="summary-building">
-        <AppIcon name="building" /><span>{{ selectedUnit.name }}</span>
-      </div>
-      <div>
-        <strong>{{ selectedUnit.room_count ?? '—' }}</strong
-        ><span>间房</span>
-      </div>
-      <div>
-        <i class="status-dot rented" /><strong>{{
-          selectedUnit.rented_count ?? '—'
-        }}</strong
-        ><span>已出租</span>
-      </div>
-      <div>
-        <i class="status-dot vacant" /><strong>{{
-          selectedUnit.room_count !== undefined && selectedUnit.rented_count !== undefined
-            ? selectedUnit.room_count - selectedUnit.rented_count
-            : '—'
-        }}</strong
-        ><span>空置</span>
-      </div>
-    </div>
-
     <div class="toolbar room-toolbar">
-      <el-radio-group v-model="statusFilter" aria-label="出租状态筛选">
-        <el-radio-button value="all">全部房间</el-radio-button>
-        <el-radio-button value="rented">已出租</el-radio-button>
-        <el-radio-button value="vacant">空置</el-radio-button>
-      </el-radio-group>
+      <div class="segmented" role="group" aria-label="出租状态筛选">
+        <button
+          v-for="item in filters"
+          :key="item.value"
+          :aria-pressed="statusFilter === item.value"
+          @click="statusFilter = item.value"
+        >
+          {{ item.label }} {{ counts[item.value] }}
+        </button>
+      </div>
       <el-select
-        v-if="selectedUnit?.is_owner"
+        v-if="can('room_type.view')"
         v-model="typeFilter"
         class="type-filter"
         clearable
         placeholder="全部房型"
         aria-label="按房型筛选"
       >
-        <el-option
-          v-for="type in roomTypes"
-          :key="type.id"
-          :label="type.name"
-          :value="type.id"
-        />
+        <el-option v-for="type in roomTypes" :key="type.id" :label="type.name" :value="type.id" />
       </el-select>
-      <el-button :loading="loading" aria-label="刷新房间" @click="loadRooms"
-        ><AppIcon name="refresh"
-      /></el-button>
+      <form class="room-search" @submit.prevent="appliedSearch = search.trim()">
+        <el-input
+          v-model="search"
+          aria-label="搜索房号"
+          clearable
+          placeholder="搜索房号"
+          @clear="appliedSearch = ''"
+        >
+          <template #suffix
+            ><button class="search-submit" type="submit" aria-label="确认搜索">
+              <AppIcon name="search" :size="18" /></button
+          ></template>
+        </el-input>
+      </form>
+      <button class="icon-button" :disabled="loading" aria-label="刷新房间" @click="loadRooms">
+        <AppIcon name="refresh" :size="18" />
+      </button>
     </div>
-
     <div v-if="dictionaryError" class="dictionary-error">
-      <el-alert
-        :title="dictionaryError"
-        type="warning"
-        :closable="false"
-        show-icon
-      />
-      <el-button text type="primary" @click="loadDictionaries"
-        >重新加载房型与收费项目</el-button
-      >
+      <el-alert :title="dictionaryError" type="warning" :closable="false" show-icon />
+      <el-button text type="primary" @click="loadDictionaries">重新加载房型与收费项目</el-button>
     </div>
 
     <AsyncState
@@ -345,9 +283,7 @@ async function toggleRoomStatus(room: Room) {
       :has-content="rooms.length > 0 && !!selectedUnit"
       loading-layout="cards"
       :empty="rooms.length === 0 || !selectedUnit"
-      :empty-title="
-        !selectedUnit ? '请先添加或选择楼栋' : '这里还没有匹配的房间'
-      "
+      :empty-title="!selectedUnit ? '请先添加或选择楼栋' : '这里还没有匹配的房间'"
       :empty-description="
         !selectedUnit
           ? '在楼栋管理中添加第一栋房子，开始管理房间。'
@@ -357,110 +293,114 @@ async function toggleRoomStatus(room: Room) {
     >
       <div class="room-grid">
         <article v-for="room in rooms" :key="room.id" class="room-card panel">
-          <div class="room-card-header">
-            <div class="room-number">
-              <span class="room-icon"><AppIcon name="grid" :size="18" /></span>
+          <div class="room-identity">
+            <span class="symbol" :class="room.is_active ? 'tone-orange' : 'tone-green'"
+              ><AppIcon name="door" :size="23"
+            /></span>
+            <div>
               <h2>{{ room.room_no }}</h2>
+              <span class="hint">{{
+                [typeNames.get(room.room_type_id), room.floor + ' 层', room.size + ' ㎡']
+                  .filter(Boolean)
+                  .join(' · ')
+              }}</span>
             </div>
-            <span
-              class="room-status"
-              :class="room.is_active ? 'vacant' : 'rented'"
-              >{{ room.is_active ? '空置' : '已出租' }}</span
-            >
+            <span class="badge" :class="room.is_active ? 'tone-orange' : 'tone-green'">{{
+              room.is_active ? '空置' : '已出租'
+            }}</span>
           </div>
-          <div class="room-details">
-            <div class="room-info">
-              <p class="room-spec">
-                <span>{{ room.floor }} 层</span>
-                <span aria-hidden="true">·</span>
-                <span>{{ room.size }} ㎡</span>
-              </p>
-              <p class="room-type">
-                {{ typeNames.get(room.room_type_id) || `房型 #${room.room_type_id}` }}
-              </p>
-            </div>
-            <div class="room-pricing">
-              <span class="room-rent-label">月租金</span>
-              <p class="room-rent">
-                {{ formatMoney(room.price) }}<span>/ 月</span>
-              </p>
-            </div>
+          <div class="price">
+            <strong class="amount">{{ formatMoney(room.current_rent ?? room.price) }}</strong> / 月
           </div>
+          <p v-if="room.future_rent != null && can('tenant.view')" class="hint">
+            {{ room.future_rent_date }} 起 {{ formatMoney(room.future_rent) }} / 月
+          </p>
+          <p v-if="room.has_tenant && can('tenant.view')" class="hint">
+            <template v-if="room.deposit_months != null"
+              >{{ room.deposit_months ? '押 ' + room.deposit_months + ' 个月' : '免押' }} ·
+            </template>
+            <template v-else-if="room.deposit_amount != null"
+              >押金 {{ formatMoney(room.deposit_amount) }} ·
+            </template>
+            每 {{ room.rent_payment_months }} 个月付租
+            <template v-if="room.next_rent_date"> · {{ room.next_rent_date }} 收房租</template>
+            <template v-if="room.next_reading_date"> · {{ room.next_reading_date }} 抄表</template>
+          </p>
+          <p v-if="room.has_tenant && balances?.get(room.id)" class="hint">
+            当前租约待收 {{ formatMoney(balances.get(room.id) ?? 0) }}
+          </p>
           <div class="meter-tags">
-            <span v-for="item in room.meter_items" :key="item.id">{{
+            <span v-for="item in room.meter_items" :key="item.id" class="badge tone-neutral">{{
               item.code
             }}</span>
-            <span v-if="!room.meter_items.length" class="no-meter"
-              >暂无收费项目</span
-            >
+            <span v-if="!room.meter_items.length" class="hint">未绑定收费项</span>
           </div>
-          <div class="room-card-actions">
-            <div class="room-primary-actions">
-              <el-button
-                :disabled="changingStatus !== undefined"
+          <div v-if="manage || can('tenant.view') || can('rent_bill.view')" class="room-actions">
+            <RouterLink
+              v-if="room.has_tenant && can('tenant.view')"
+              class="text-link"
+              :to="{ path: '/tenants', query: { unit_id: room.unit_id, room_id: room.id } }"
+              >查看租约</RouterLink
+            >
+            <RouterLink
+              v-else-if="!room.has_tenant && can('tenant.manage') && can('tenant.view')"
+              class="text-link"
+              :to="{
+                path: '/tenants',
+                query: { unit_id: room.unit_id, room_id: room.id, new: '1' },
+              }"
+            >
+              登记入住
+            </RouterLink>
+            <RouterLink
+              v-if="can('rent_bill.view')"
+              class="text-link"
+              :to="{ path: '/bills', query: { unit_id: room.unit_id, room_id: room.id } }"
+              >账单</RouterLink
+            >
+            <div v-if="manage" class="actions compact">
+              <button
+                class="icon-button"
+                :aria-label="'编辑房间 ' + room.room_no"
+                title="编辑房间"
                 @click="openForm(room)"
               >
-                <template #icon><AppIcon name="edit" :size="16" /></template>
-                编辑房间
-              </el-button>
-              <el-button
-                plain
-                type="primary"
-                :aria-label="`将 ${room.room_no} 房间设为${room.is_active ? '已出租' : '空置'}`"
-                :loading="changingStatus === room.id"
-                :disabled="
-                  changingStatus !== undefined ||
-                  saving ||
-                  deleting !== undefined ||
-                  loading ||
-                  unitsLoading
-                "
-                @click="toggleRoomStatus(room)"
-              >
-                <template #icon><AppIcon name="refresh" :size="16" /></template>
-                {{ room.is_active ? '设为已出租' : '设为空置' }}
-              </el-button>
+                <AppIcon name="edit" :size="18" />
+              </button>
+              <el-dropdown trigger="click" placement="bottom-end">
+                <button class="icon-button" :aria-label="'更多操作 ' + room.room_no">
+                  <AppIcon name="more" :size="20" />
+                </button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item
+                      v-if="!room.has_tenant"
+                      :disabled="deleting !== undefined"
+                      @click="removeRoom(room)"
+                    >
+                      <span class="form-error">删除房间</span>
+                    </el-dropdown-item>
+                    <el-dropdown-item v-if="room.has_tenant" disabled
+                      >请在租约中办理退租</el-dropdown-item
+                    >
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
             </div>
-            <el-button
-              class="room-delete-button"
-              text
-              type="danger"
-              :aria-label="`删除 ${room.room_no} 房间`"
-              :loading="deleting === room.id"
-              :disabled="deleting !== undefined || changingStatus !== undefined"
-              @click="removeRoom(room)"
-            >
-              <AppIcon name="trash" :size="18" />
-            </el-button>
           </div>
         </article>
       </div>
     </AsyncState>
 
-    <div
-      v-if="selectedUnit && !error && (rooms.length || page > 0)"
-      class="room-pagination"
-    >
-      <span class="muted"
-        >第 {{ page + 1 }} 页 · 本页 {{ rooms.length }} 间</span
-      >
+    <div v-if="selectedUnit && !error && (hasNext || page > 0)" class="room-pagination">
+      <span class="muted">第 {{ page + 1 }} 页 · 本页 {{ rooms.length }} 间</span>
       <div class="pagination-actions">
-        <el-button
-          :disabled="page === 0 || loading || changingStatus !== undefined"
-          @click="changePage(-1)"
-        >
-          上一页
-        </el-button>
-        <el-button
-          :disabled="!hasNext || loading || changingStatus !== undefined"
-          @click="changePage(1)"
-        >
-          下一页
-        </el-button>
+        <el-button :disabled="page === 0 || loading" @click="changePage(-1)"> 上一页 </el-button>
+        <el-button :disabled="!hasNext || loading" @click="changePage(1)"> 下一页 </el-button>
       </div>
     </div>
 
-    <el-dialog
+    <AppDialog
       v-model="formVisible"
       :title="editing ? `编辑 ${editing.room_no} 房间` : '新增房间'"
       width="560px"
@@ -474,287 +414,134 @@ async function toggleRoomStatus(room: Room) {
         :key="formKey"
         :initial="editing"
         :unit="formUnit"
-        :units="units"
+        :units="availableUnits"
         :room-types="roomTypes"
+        @new-type="(type) => roomTypes.unshift(type)"
         :meter-items="meterItems"
         :saving="saving"
         :error="formError"
         @submit="saveRoom"
         @cancel="formVisible = false"
       />
-    </el-dialog>
+    </AppDialog>
   </div>
 </template>
 
 <style scoped>
-.room-summary {
-  display: flex;
-  align-items: center;
-  gap: 2rem;
-  padding: 1.3rem 1.5rem;
-  margin-bottom: 1.6rem;
-  flex-wrap: wrap;
-}
-.room-summary > div {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-}
-.room-summary strong {
-  font-size: 1.3rem;
-  font-weight: 600;
-}
-.room-summary span {
-  color: var(--text-secondary, #727780);
-  font-size: 0.8rem;
-}
-.room-summary .summary-building {
-  margin-right: auto;
-  gap: 0.8rem;
-  min-width: 0;
-}
-.summary-building span {
-  color: var(--text-primary, #17202a);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.summary-building :deep(svg) {
-  color: #528578;
-  width: 1.3rem;
-  height: 1.3rem;
-  flex-shrink: 0;
-}
-.status-dot {
-  width: 0.4rem;
-  height: 0.4rem;
-  border-radius: 50%;
-}
-.status-dot.rented {
-  background: #408971;
-}
-.status-dot.vacant {
-  background: #c49746;
-}
-.room-toolbar {
-  margin-bottom: 1.3rem;
-}
 .type-filter {
-  max-width: 10rem;
+  width: 9rem;
   margin-left: auto;
+}
+.room-search {
+  width: min(14rem, 100%);
+}
+.search-submit {
+  display: grid;
+  place-items: center;
+  padding: 0.45rem;
+  color: var(--text-secondary);
+}
+.room-toolbar .icon-button {
+  background: var(--surface);
 }
 .room-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1.1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: 1.15rem;
 }
 .room-card {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  padding: 1.3rem;
+  gap: 1.1rem;
+  padding: 1.2rem 1.25rem 0.65rem;
 }
-.room-card-header {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  align-items: center;
-}
-.room-number {
+.room-identity {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  min-width: 0;
+  gap: 0.8rem;
 }
-.room-icon {
-  display: grid;
-  place-items: center;
-  width: 2.2rem;
-  height: 2.2rem;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-radius: 0.6rem;
+.room-identity h2 {
+  font-size: 1.22rem;
+}
+.room-identity div {
+  min-width: 0;
+  flex: 1;
+}
+.room-identity .badge {
   flex-shrink: 0;
 }
-.room-number h2 {
-  font-size: 1.3rem;
-  margin: 0;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+.price {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
-.room-status {
-  flex-shrink: 0;
-  font-size: 0.85rem;
-  padding: 0.3rem 0.6rem;
-  border-radius: 0.45rem;
-  white-space: nowrap;
-}
-.room-status.rented {
-  color: #34735e;
-  background: #edf5f0;
-}
-.room-status.vacant {
-  color: #94692d;
-  background: #fbf3e5;
-}
-.room-details {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: 1rem;
-  margin-top: 1.1rem;
-}
-.room-info,
-.room-pricing {
-  min-width: 0;
-}
-.room-spec {
-  color: var(--text-secondary, #727780);
-  font-size: 0.85rem;
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  margin: 0;
-}
-.room-type {
-  margin-top: 0.3rem;
+.price strong {
+  font-size: 1.48rem;
   color: var(--text-primary);
-  font-size: 0.9rem;
-  overflow-wrap: anywhere;
 }
-.room-pricing {
-  text-align: right;
-}
-.room-rent-label {
-  color: var(--text-tertiary);
-  font-size: 0.75rem;
-}
-.room-rent {
-  font-size: 1.6rem;
-  font-weight: 600;
-  margin: 0;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-.room-rent span {
-  font-size: 0.73rem;
-  font-weight: 400;
-  margin-left: 0.5rem;
-  color: var(--text-secondary, #727780);
-  letter-spacing: 0;
-}
-.meter-tags {
-  display: flex;
-  gap: 0.4rem;
-  margin: 0.9rem 0 1rem;
-  flex-wrap: wrap;
-  min-height: 1.5rem;
-}
-.meter-tags span {
-  max-width: 100%;
-  padding: 0.2rem 0.5rem;
-  font-size: 0.85rem;
-  color: #75827c;
-  background: #f4f6f4;
-  border-radius: 0.35rem;
-  overflow-wrap: anywhere;
-}
-.meter-tags .no-meter {
-  background: none;
-  padding-left: 0;
-  color: #9b9e9c;
-}
-.room-card-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-top: auto;
-  padding-top: 0.9rem;
-  border-top: 1px solid var(--border, #eff1ee);
-}
-.room-card-actions :deep(.el-button) {
-  margin-left: 0;
-  padding-inline: 0.45rem;
-  font-size: 0.85rem;
-}
-.room-primary-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  min-width: 0;
-}
-.room-card-actions :deep(.room-delete-button) {
-  --el-button-text-color: var(--text-tertiary);
-  --el-button-hover-text-color: var(--danger);
-  flex-shrink: 0;
-  width: 40px;
-  margin-left: auto;
-}
-.room-card-actions :deep(.el-icon) {
-  width: 16px;
-  height: 16px;
-}
+.meter-tags,
+.room-actions,
 .room-pagination {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-top: 1.5rem;
+  gap: 0.65rem;
+  flex-wrap: wrap;
 }
-.room-pagination > span {
-  font-size: 0.8rem;
+.meter-tags {
+  gap: 0.5rem;
+}
+.meter-tags span {
+  overflow-wrap: anywhere;
+}
+.room-actions {
+  margin-top: auto;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--hairline);
+  gap: 1rem;
+}
+.room-actions .text-link {
+  min-height: 2.5rem;
+}
+.room-actions .actions {
+  margin-left: auto;
+}
+.room-actions .icon-button {
+  width: 2rem;
+}
+.room-pagination {
+  margin-top: 1.35rem;
+  justify-content: space-between;
 }
 .dictionary-error {
   margin-bottom: 1rem;
 }
-@media (max-width: 1200px) {
-  .room-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (max-width: 680px) {
-  .room-grid {
-    grid-template-columns: 1fr;
-  }
-  .room-summary {
-    gap: 1rem;
-    padding: 1rem;
-  }
-  .room-summary .summary-building {
-    flex-basis: 100%;
-  }
-  .room-summary strong {
-    font-size: 1.1rem;
-  }
-  .type-filter {
-    margin-left: 0;
+@media (max-width: 930px) {
+  .room-search {
     flex: 1;
-    max-width: none;
     min-width: 8rem;
   }
-  .room-pagination {
-    align-items: flex-start;
-    flex-direction: column;
+  .room-toolbar .segmented {
+    width: 100%;
   }
-  .room-card-actions :deep(.el-button) {
-    min-height: 44px;
-  }
-  .room-card-actions :deep(.room-delete-button) {
-    width: 44px;
+  .room-toolbar .segmented button {
+    flex: 1;
   }
 }
-@media (max-width: 360px) {
-  .room-details {
-    grid-template-columns: 1fr;
-    gap: 0.7rem;
+@media (max-width: 480px) {
+  .room-grid {
+    gap: 0.95rem;
   }
-  .room-pricing {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
+  .room-card {
+    gap: 0.8rem;
+  }
+  .type-filter {
+    width: 7.5rem;
+  }
+  .room-toolbar {
     gap: 0.5rem;
-    text-align: left;
+  }
+  .room-search {
+    min-width: 6rem;
   }
 }
 </style>

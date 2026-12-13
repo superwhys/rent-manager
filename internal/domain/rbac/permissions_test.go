@@ -14,14 +14,23 @@ func TestBuiltinPermissionsContainsOnlySupportedCodes(t *testing.T) {
 		PermissionMeterReadingView,
 		PermissionMeterReadingManage,
 		PermissionMeterItemView,
+		PermissionTenantView,
+		PermissionTenantManage,
+		PermissionRentBillCollect,
 	}
 	permissions := BuiltinPermissions()
 	if len(permissions) != len(want) {
 		t.Fatalf("catalog size = %d, want %d", len(permissions), len(want))
 	}
 	for i, code := range want {
-		if permissions[i].Code != code || permissions[i].Description == "" || !IsBuiltinPermission(code) {
-			t.Fatalf("catalog entry %d = %+v, want supported code %q with a description", i, permissions[i], code)
+		if permissions[i].Code != code || permissions[i].Description == "" ||
+			!IsBuiltinPermission(code) {
+			t.Fatalf(
+				"catalog entry %d = %+v, want supported code %q with a description",
+				i,
+				permissions[i],
+				code,
+			)
 		}
 	}
 	for _, code := range []string{

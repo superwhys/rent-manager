@@ -47,7 +47,7 @@ watch(expired, (value) => {
 <template>
   <el-config-provider :locale="zhCn">
     <RouterView
-      v-if="route.meta.public || !session"
+      v-if="route.meta.public"
       v-slot="{ Component, route: viewRoute }"
     >
       <Transition name="page" :css="animatePages" @leave="finishPageLeave">
@@ -56,7 +56,7 @@ watch(expired, (value) => {
         </div>
       </Transition>
     </RouterView>
-    <AppLayout v-else>
+    <AppLayout v-else-if="session">
       <RouterView v-slot="{ Component, route: viewRoute }">
         <Transition name="page" :css="animatePages" @leave="finishPageLeave">
           <div v-if="Component" :key="viewRoute.path" class="route-page">

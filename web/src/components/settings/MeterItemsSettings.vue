@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import AppIcon from '@/components/common/AppIcon.vue'
+import AppDialog from '@/components/common/AppDialog.vue'
+import PageHeader from '@/components/common/PageHeader.vue'
 import AsyncState from '@/components/common/AsyncState.vue'
 import { yuanToUnitPrice } from '@/utils/meterItemValidation'
-import type {
-  CalculationType,
-  MeterItem,
-  MeterItemInput,
-} from '@/types/meterItems'
+import type { CalculationType, MeterItem, MeterItemInput } from '@/types/meterItems'
 
 const props = defineProps<{
   items: MeterItem[]
@@ -22,11 +21,11 @@ const emit = defineEmits<{
   retry: []
   page: [offset: number]
   save: [id: number | null, value: MeterItemInput]
+  remove: [item: MeterItem]
   clearError: []
 }>()
 const opened = ref(false)
 const editingId = ref<number | null>(null)
-const originalRemark = ref('')
 const draft = reactive({
   code: '',
   unit: '',
@@ -47,7 +46,6 @@ const canSave = computed(
     !!draft.code.trim() &&
     (isFixed.value || !!draft.unit.trim()) &&
     unitPrice.value !== undefined &&
-    (!originalRemark.value || !!draft.remark.trim()) &&
     [...draft.code.trim()].length <= 255 &&
     [...draft.unit.trim()].length <= 255,
 )
@@ -57,7 +55,6 @@ const priceFormatter = new Intl.NumberFormat('zh-CN', {
 function edit(item?: MeterItem) {
   emit('clearError')
   editingId.value = item?.id ?? null
-  originalRemark.value = item?.remark ?? ''
   Object.assign(draft, {
     code: item?.code ?? '',
     unit: item?.unit ?? '',
@@ -74,7 +71,7 @@ function save() {
     unit: isFixed.value ? '月' : draft.unit.trim(),
     unit_price: unitPrice.value,
     calc_type: draft.calc_type,
-    remark: draft.remark.trim() || null,
+    remark: draft.remark.trim(),
   })
 }
 watch(
@@ -86,30 +83,49 @@ watch(
 </script>
 
 <template>
-  <section class="panel meter-items-panel">
-    <div class="toolbar">
-      <div>
-        <h2>抄表与计费项</h2>
-        <p class="muted">设置水电单价或每月固定费用，在楼栋和房间中使用。</p>
-      </div>
+  <PageHeader title="收费项">
+    <template #actions>
       <button class="btn btn-primary" :disabled="busy" @click="edit()">
-        新增计费项
+        <AppIcon name="plus" :size="18" />新增收费项
       </button>
+    </template>
+  </PageHeader>
+  <section class="panel meter-items-panel">
+    <div class="section-heading">
+      <h2>我的收费项目</h2>
+      <p class="hint">在房源或房间中选择使用。调整单价不会改变已保存的账单。</p>
     </div>
     <AsyncState
       :loading="loading"
       :error="error"
       :has-content="items.length > 0"
       :empty="!items.length"
-      empty-title="暂无计费项"
-      empty-description="添加水费、电费或物业费等计费项，为抄表和账单做好准备。"
+      empty-title="暂无收费项"
+      empty-description="添加水费、电费或物业费等收费项，为抄表和账单做好准备。"
       @retry="emit('retry')"
     >
       <div class="meter-list">
         <article v-for="item in items" :key="item.id" class="meter-row">
-          <div class="meter-mark" aria-hidden="true">
-            {{ item.calc_type === 'FIXED' ? '定' : item.calc_type === 'DIFFERENCE' ? '↗' : '＝' }}
-          </div>
+          <span
+            class="symbol"
+            :class="
+              item.calc_type === 'FIXED'
+                ? 'tone-purple'
+                : item.calc_type === 'DIFFERENCE'
+                  ? 'tone-blue'
+                  : 'tone-green'
+            "
+          >
+            <AppIcon
+              :name="
+                item.calc_type === 'FIXED'
+                  ? 'calendar'
+                  : item.calc_type === 'DIFFERENCE'
+                    ? 'meter'
+                    : 'receipt'
+              "
+            />
+          </span>
           <div class="meter-info">
             <h3>
               {{ item.code }}
@@ -125,13 +141,25 @@ watch(
             <strong>¥{{ priceFormatter.format(item.unit_price / 100) }}</strong
             ><span class="muted"> / {{ item.calc_type === 'FIXED' ? '月' : item.unit }}</span>
           </p>
-          <button
-            class="btn btn-secondary"
-            :disabled="busy"
-            @click="edit(item)"
-          >
-            编辑
-          </button>
+          <div class="actions compact">
+            <button
+              class="icon-button"
+              :aria-label="'编辑' + item.code"
+              :disabled="busy"
+              @click="edit(item)"
+            >
+              <AppIcon name="edit" :size="18" />
+            </button>
+            <button
+              v-if="!item.is_system"
+              class="icon-button btn-danger"
+              :aria-label="'删除' + item.code"
+              :disabled="busy"
+              @click="emit('remove', item)"
+            >
+              <AppIcon name="trash" :size="18" />
+            </button>
+          </div>
         </article>
       </div>
     </AsyncState>
@@ -153,148 +181,101 @@ watch(
       </button>
     </div>
   </section>
-  <el-dialog
+  <AppDialog
     v-model="opened"
     class="meter-item-dialog"
-    :title="editingId ? '编辑计费项' : '新增计费项'"
+    :title="editingId ? '编辑收费项' : '新增收费项'"
     width="540px"
     :close-on-click-modal="false"
     :show-close="!busy"
     :close-on-press-escape="!busy"
   >
-    <el-scrollbar
-      max-height="calc(88dvh - 7.5rem)"
-      :tabindex="0"
-      aria-label="计费项表单"
-    >
-      <form class="meter-form" @submit.prevent="save">
-        <label class="field">
-          <span>名称 / 编码</span>
+    <form class="meter-form" @submit.prevent="save">
+      <label class="field">
+        <span>名称 / 编码</span>
+        <input
+          v-model="draft.code"
+          maxlength="255"
+          required
+          placeholder="例如：水费、物业费"
+          :disabled="busy"
+        />
+      </label>
+      <label class="field">
+        <span>计费方式</span>
+        <el-select v-model="draft.calc_type" :disabled="busy" aria-label="计费方式">
+          <el-option value="DIFFERENCE" label="差值计费" />
+          <el-option value="DIRECT" label="直接计费" />
+          <el-option value="FIXED" label="固定计费" />
+        </el-select>
+        <small class="muted">{{
+          isFixed
+            ? '房间选用后，每月生成账单时自动加入此金额，无需抄表。'
+            : draft.calc_type === 'DIFFERENCE'
+              ? '本次读数减去上次读数，计算实际用量。'
+              : '以本次录入的数值作为用量。'
+        }}</small>
+      </label>
+      <div :class="{ 'form-grid': !isFixed }">
+        <label v-if="!isFixed" class="field">
+          <span>计量单位</span>
           <input
-            v-model="draft.code"
+            v-model="draft.unit"
             maxlength="255"
             required
-            placeholder="例如：水费、物业费"
+            placeholder="例如：吨、度"
             :disabled="busy"
           />
         </label>
         <label class="field">
-          <span>计费方式</span>
-          <el-select
-            v-model="draft.calc_type"
+          <span>{{ isFixed ? '固定金额（元/月）' : '单价（元）' }}</span>
+          <input
+            v-model.number="draft.unit_price"
+            inputmode="decimal"
+            type="number"
+            min="0"
+            :step="isFixed ? '0.01' : 'any'"
+            required
             :disabled="busy"
-            aria-label="计费方式"
-          >
-            <el-option value="DIFFERENCE" label="差值计费" />
-            <el-option value="DIRECT" label="直接计费" />
-            <el-option value="FIXED" label="固定计费" />
-          </el-select>
-          <small class="muted">{{
-            isFixed
-              ? '房间选用后，每月生成账单时自动加入此金额，无需抄表。'
-              : draft.calc_type === 'DIFFERENCE'
-                ? '本次读数减去上次读数，计算实际用量。'
-                : '以本次录入的数值作为用量。'
-          }}</small>
+          />
         </label>
-        <div :class="{ 'form-grid': !isFixed }">
-          <label v-if="!isFixed" class="field">
-            <span>计量单位</span>
-            <input
-              v-model="draft.unit"
-              maxlength="255"
-              required
-              placeholder="例如：吨、度"
-              :disabled="busy"
-            />
-          </label>
-          <label class="field">
-            <span>{{ isFixed ? '固定金额（元/月）' : '单价（元）' }}</span>
-            <input
-              v-model.number="draft.unit_price"
-              type="number"
-              min="0"
-              :step="isFixed ? '0.01' : 'any'"
-              required
-              :disabled="busy"
-            />
-          </label>
-        </div>
-        <label class="field">
-          <span>备注（选填）</span>
-          <textarea v-model="draft.remark" rows="2" :disabled="busy" />
-        </label>
-        <p
-          v-if="originalRemark && !draft.remark.trim()"
-          class="form-error"
-          role="alert"
+      </div>
+      <label class="field">
+        <span>备注（选填）</span>
+        <textarea v-model="draft.remark" maxlength="255" rows="2" :disabled="busy" />
+      </label>
+      <p v-if="unitPrice === undefined" class="form-error" role="alert">
+        {{
+          isFixed ? '请输入有效的非负固定金额，最多保留两位小数。' : '请输入有效的非负单价。'
+        }}
+      </p>
+      <p v-if="actionError" class="form-error" role="alert">
+        {{ actionError }}
+      </p>
+      <div class="dialog-actions">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          :disabled="busy"
+          @click="opened = false"
         >
-          已填写的备注暂不支持清空，可以修改备注内容。
-        </p>
-        <p
-          v-if="unitPrice === undefined"
-          class="form-error"
-          role="alert"
-        >
-          {{ isFixed ? '请输入有效的非负固定金额，最多保留两位小数。' : '请输入有效的非负单价。' }}
-        </p>
-        <p v-if="actionError" class="form-error" role="alert">
-          {{ actionError }}
-        </p>
-        <div class="dialog-actions">
-          <button
-            type="button"
-            class="btn btn-secondary"
-            :disabled="busy"
-            @click="opened = false"
-          >
-            取消
-          </button>
-          <button type="submit" class="btn btn-primary" :disabled="!canSave">
-            {{ busy ? '正在保存…' : '保存计费项' }}
-          </button>
-        </div>
-      </form>
-    </el-scrollbar>
-  </el-dialog>
+          取消
+        </button>
+        <button type="submit" class="btn btn-primary" :disabled="!canSave">
+          {{ busy ? '正在保存…' : '保存收费项' }}
+        </button>
+      </div>
+    </form>
+  </AppDialog>
 </template>
 
 <style scoped>
-:global(body .el-dialog.meter-item-dialog) {
-  overflow: hidden;
-}
-.toolbar {
-  justify-content: space-between;
-}
-.meter-items-panel {
-  padding: 1.5rem;
-}
-.toolbar h2 {
-  margin: 0 0 0.35rem;
-}
-.toolbar p {
-  margin: 0;
-}
-.meter-list {
-  margin-top: 1.25rem;
-}
 .meter-row {
   display: flex;
   align-items: center;
   gap: 1rem;
   padding: 1.1rem 0;
   border-top: 1px solid var(--border, #e8e9ed);
-}
-.meter-mark {
-  display: grid;
-  place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 0.75rem;
-  color: var(--accent);
-  background: var(--accent-soft);
-  font-size: 1.3rem;
-  flex: 0 0 auto;
 }
 .meter-info {
   flex: 1;
@@ -345,15 +326,19 @@ watch(
     padding: 1rem;
   }
   .meter-row {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.65rem;
   }
   .meter-info {
-    flex-basis: calc(100% - 3.5rem);
+    grid-column: 2 / -1;
   }
   .meter-price {
-    flex: 1;
+    grid-column: 1 / 3;
     text-align: left;
-    margin-left: 3.5rem;
+  }
+  .meter-row .actions {
+    flex-wrap: nowrap;
   }
 }
 </style>

@@ -132,6 +132,7 @@ func (r *unitListRepo) List(context.Context, domainunit.ListQuery) ([]*domainuni
 type unitListRoomRepo struct {
 	domainroom.Repository
 	countCalls int
+	rented     []*domainroom.Room
 }
 
 func (r *unitListRoomRepo) Count(context.Context, string, domainroom.ListQuery) (int, error) {
@@ -152,4 +153,15 @@ func (s *unitListRbacService) RequireUnitPermission(_ context.Context, _ string,
 		return nil
 	}
 	return domainrbac.ErrForbidden
+}
+
+func (r *unitListRoomRepo) List(
+	_ context.Context,
+	_ string,
+	query domainroom.ListQuery,
+) ([]*domainroom.Room, error) {
+	if query.IsActive == nil || *query.IsActive {
+		return nil, errors.New("非在租房间查询")
+	}
+	return r.rented, nil
 }

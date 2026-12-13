@@ -4,452 +4,492 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
-	appcore "github.com/superwhys/rent-manager/internal/app"
-	domainmeteritem "github.com/superwhys/rent-manager/internal/domain/meteritem"
-	domainmeterreading "github.com/superwhys/rent-manager/internal/domain/meterreading"
-	domainrbac "github.com/superwhys/rent-manager/internal/domain/rbac"
-	domainrentbill "github.com/superwhys/rent-manager/internal/domain/rentbill"
-	domainroom "github.com/superwhys/rent-manager/internal/domain/room"
-	domainunit "github.com/superwhys/rent-manager/internal/domain/unit"
-)
-
-const (
-	maxHomeTodos = 10
-
-	todoTagMeterReading   = "抄表"
-	todoTagBillGeneration = "账单"
-	todoTagRentCollection = "收租"
+	"github.com/superwhys/rent-manager/internal/app"
+	"github.com/superwhys/rent-manager/internal/domain/rbac"
+	"github.com/superwhys/rent-manager/internal/domain/rentbill"
+	"github.com/superwhys/rent-manager/internal/domain/room"
+	"github.com/superwhys/rent-manager/internal/domain/tenant"
+	"github.com/superwhys/rent-manager/internal/domain/unit"
 )
 
 var homeLocation = time.FixedZone("Asia/Shanghai", 8*60*60)
 
-// Service 提供首页聚合数据用例。
 type Service struct {
-	unitRepo         domainunit.Repository
-	roomRepo         domainroom.Repository
-	rentBillRepo     domainrentbill.Repository
-	meterReadingRepo domainmeterreading.Repository
-	rbacService      domainrbac.IRbacService
-	now              func() time.Time
+	unitRepo    unit.Repository
+	roomRepo    room.Repository
+	books       rentbill.BookRepository
+	rbacService rbac.IRbacService
+	now         func() time.Time
 }
 
-// NewService 创建首页聚合服务。
 func NewService(
-	unitRepo domainunit.Repository,
-	roomRepo domainroom.Repository,
-	rentBillRepo domainrentbill.Repository,
-	meterReadingRepo domainmeterreading.Repository,
-	rbacRepo domainrbac.Repository,
+	units unit.Repository,
+	rooms room.Repository,
+	books rentbill.BookRepository,
+	permissions rbac.Repository,
 ) *Service {
 	return &Service{
-		unitRepo:         unitRepo,
-		roomRepo:         roomRepo,
-		rentBillRepo:     rentBillRepo,
-		meterReadingRepo: meterReadingRepo,
-		rbacService:      domainrbac.NewRbacService(rbacRepo),
-		now:              time.Now,
+		unitRepo:    units,
+		roomRepo:    rooms,
+		books:       books,
+		rbacService: rbac.NewRbacService(permissions),
+		now:         time.Now,
 	}
 }
 
-// GetHomeSummary 获取当前账号可访问的首页楼栋与房间汇总。
+type visibility struct{ rooms, bills, readings, tenants bool }
+
+func (s *Service) visibility(ctx context.Context, id string, u *unit.Unit) (visibility, error) {
+	v := visibility{}
+	for code, allowed := range map[string]*bool{
+		rbac.PermissionRoomView: &v.rooms, rbac.PermissionRentBillView: &v.bills,
+		rbac.PermissionMeterReadingView: &v.readings, rbac.PermissionTenantView: &v.tenants,
+	} {
+		if id == u.AccountID {
+			*allowed = true
+			continue
+		}
+		err := s.rbacService.RequireUnitPermission(ctx, id, u.ID, code)
+		if errors.Is(err, rbac.ErrForbidden) || errors.Is(err, rbac.ErrUnitNotInAccount) {
+			continue
+		}
+		if err != nil {
+			return v, err
+		}
+		*allowed = true
+	}
+	return v, nil
+}
+
 func (s *Service) GetHomeSummary(ctx context.Context) (*Summary, error) {
-	accountID, err := appcore.AccountIDFromContext(ctx)
+	result, err := s.overview(ctx, 0, s.now().In(homeLocation), false, "")
 	if err != nil {
 		return nil, err
 	}
-
-	units, err := s.unitRepo.List(ctx, domainunit.ListQuery{
-		AccountID: accountID,
-		Scope:     domainunit.ListScopeAll,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	now := s.currentTime().In(homeLocation)
-	currentMonth, previousMonth := currentAndPreviousMonth(now)
-	summary := &Summary{CurrentMonth: currentMonth}
-	todoBuckets := &homeTodoBuckets{}
-
-	for _, unit := range units {
-		summary.BuildingCount++
-		canViewRooms, err := s.canViewUnit(ctx, accountID, unit.ID, domainrbac.PermissionRoomView)
-		if err != nil {
-			return nil, err
-		}
-		canViewRentBill, err := s.canViewUnit(ctx, accountID, unit.ID, domainrbac.PermissionRentBillView)
-		if err != nil {
-			return nil, err
-		}
-
-		// 查询出所有已出租的房间
-		rentedRooms, err := s.listRoomsInUnit(ctx, unit, new(false))
-		if err != nil {
-			return nil, err
-		}
-
-		if canViewRooms {
-			availableCount, err := s.countRoomsInUnit(ctx, unit, new(true))
-			if err != nil {
-				return nil, err
-			}
-			summary.RentedRoomCount += len(rentedRooms)
-			summary.VacantRoomCount += availableCount
-			summary.RoomCount += len(rentedRooms) + availableCount
-		}
-		if canViewRentBill {
-			if err := s.collectRentBillSummary(ctx, unit, summary, currentMonth, previousMonth); err != nil {
-				return nil, err
-			}
-		}
-		unitTodos, err := s.collectUnitTodos(ctx, accountID, unit, rentedRooms, now)
-		if err != nil {
-			return nil, err
-		}
-		todoBuckets.append(unitTodos)
-	}
-
-	summary.MonthlyIncomeGrowthCents = summary.CurrentMonthIncomeCents - summary.PreviousMonthIncomeCents
-	summary.Todos = todoBuckets.todos(maxHomeTodos)
-
-	return summary, nil
-}
-
-// listRoomsInUnit 查询指定楼栋下符合状态条件的房间。
-func (s *Service) listRoomsInUnit(
-	ctx context.Context,
-	unit *domainunit.Unit,
-	isActive *bool,
-) ([]*domainroom.Room, error) {
-	return s.roomRepo.List(ctx, unit.AccountID, domainroom.ListQuery{
-		UnitID:   unit.ID,
-		IsActive: isActive,
-	})
-}
-
-// countRoomsInUnit 统计指定楼栋下符合状态条件的房间数量。
-func (s *Service) countRoomsInUnit(
-	ctx context.Context,
-	unit *domainunit.Unit,
-	isActive *bool,
-) (int, error) {
-	return s.roomRepo.Count(ctx, unit.AccountID, domainroom.ListQuery{
-		UnitID:   unit.ID,
-		IsActive: isActive,
-	})
-}
-
-// collectRentBillSummary 汇总指定楼栋当前月和上月的租金账单数据。
-func (s *Service) collectRentBillSummary(
-	ctx context.Context,
-	unit *domainunit.Unit,
-	summary *Summary,
-	currentMonth string,
-	previousMonth string,
-) error {
-	currentIncome, _, err := s.sumRentBills(ctx, unit, currentMonth, domainrentbill.StatusPaid)
-	if err != nil {
-		return err
-	}
-	previousIncome, _, err := s.sumRentBills(ctx, unit, previousMonth, domainrentbill.StatusPaid)
-	if err != nil {
-		return err
-	}
-	_, unpaidCount, err := s.sumRentBills(ctx, unit, currentMonth, domainrentbill.StatusUnpaid)
-	if err != nil {
-		return err
-	}
-	summary.CurrentMonthIncomeCents += currentIncome
-	summary.PreviousMonthIncomeCents += previousIncome
-	summary.CurrentMonthUnpaidBillCount += unpaidCount
-	return nil
-}
-
-// sumRentBills 汇总指定楼栋、月份和状态下的账单金额与数量。
-func (s *Service) sumRentBills(
-	ctx context.Context,
-	unit *domainunit.Unit,
-	periodMonth string,
-	status string,
-) (int, int, error) {
-	bills, err := s.rentBillRepo.List(ctx, unit.AccountID, domainrentbill.ListQuery{
-		UnitID:      unit.ID,
-		PeriodMonth: periodMonth,
-		Status:      status,
-	})
-	if err != nil {
-		return 0, 0, err
-	}
-	totalAmount := 0
-	count := 0
-	for _, bill := range bills {
-		totalAmount += bill.TotalAmount
-		count++
-	}
-	return totalAmount, count, nil
-}
-
-func (s *Service) collectUnitTodos(
-	ctx context.Context,
-	accountID string,
-	unit *domainunit.Unit,
-	rentedRooms []*domainroom.Room,
-	now time.Time,
-) (*unitTodoResult, error) {
-	result := &unitTodoResult{}
-	currentMonth := now.Format("2006-01")
-	canViewMeterReading, err := s.canViewUnit(ctx, accountID, unit.ID, domainrbac.PermissionMeterReadingView)
-	if err != nil {
-		return nil, err
-	}
-	canViewRentBill, err := s.canViewUnit(ctx, accountID, unit.ID, domainrbac.PermissionRentBillView)
-	if err != nil {
-		return nil, err
-	}
-	if !canViewMeterReading && !canViewRentBill {
-		return result, nil
-	}
-
-	readingsByPeriod, err := s.listUnitReadingsByPeriod(ctx, unit, currentMonth)
-	if err != nil {
-		return nil, err
-	}
-	periodSet := map[string]struct{}{currentMonth: {}}
-	for month := range readingsByPeriod {
-		periodSet[month] = struct{}{}
-	}
-
-	billRoomIDsByPeriod := make(map[string]map[int]bool)
-	unpaidCountByPeriod := make(map[string]int)
-	bills, err := s.rentBillRepo.List(ctx, unit.AccountID, domainrentbill.ListQuery{UnitID: unit.ID})
-	if err != nil {
-		return nil, err
-	}
-	for _, bill := range bills {
-		if billRoomIDsByPeriod[bill.PeriodMonth] == nil {
-			billRoomIDsByPeriod[bill.PeriodMonth] = make(map[int]bool)
-		}
-		billRoomIDsByPeriod[bill.PeriodMonth][bill.RoomID] = true
-		if canViewRentBill && bill.Status == domainrentbill.StatusUnpaid {
-			unpaidCountByPeriod[bill.PeriodMonth]++
-		}
-	}
-
-	periods := make([]string, 0, len(periodSet))
-	for month := range periodSet {
-		periods = append(periods, month)
-	}
-	sort.Strings(periods)
-	for _, month := range periods {
-		missingReadingCount, generationCount := 0, 0
-		for _, room := range rentedRooms {
-			roomReadings := readingsByPeriod[month][room.ID]
-			hasBill := billRoomIDsByPeriod[month][room.ID]
-			complete, hasMeterItems := isRoomMeterReadingComplete(room, roomReadings)
-			// 历史月份只追踪已有抄表记录，不推测过去的出租状态。
-			needsReading := month == currentMonth || len(roomReadings) > 0
-			if canViewMeterReading && needsReading && hasMeterItems && !complete && (month == currentMonth || !hasBill) {
-				missingReadingCount++
-			}
-			if canViewRentBill && needsReading && complete && !hasBill {
-				generationCount++
-			}
-		}
-		if missingReadingCount > 0 {
-			todo := *newHomeTodo(unit.Name, meterReadingTodoDescription(unit, month, missingReadingCount, now), todoTagMeterReading)
-			if month == currentMonth {
-				result.currentMeterReadings = append(result.currentMeterReadings, todo)
-			} else {
-				result.meterReadings = append(result.meterReadings, todo)
-			}
-		}
-		if generationCount > 0 {
-			result.billGenerations = append(result.billGenerations, *newHomeTodo(
-				unit.Name, fmt.Sprintf("%s 月还有 %d 间房待生成账单", month, generationCount), todoTagBillGeneration,
-			))
-		}
-	}
-
-	unpaidPeriods := make([]string, 0, len(unpaidCountByPeriod))
-	for month := range unpaidCountByPeriod {
-		unpaidPeriods = append(unpaidPeriods, month)
-	}
-	sort.Strings(unpaidPeriods)
-	for _, month := range unpaidPeriods {
-		result.rentCollections = append(result.rentCollections, *newHomeTodo(
-			unit.Name, fmt.Sprintf("%s 月还有 %d 笔租金待收", month, unpaidCountByPeriod[month]), todoTagRentCollection,
-		))
-	}
+	result.Tasks.Rows = result.Tasks.Rows[:min(10, result.Tasks.Total)]
 	return result, nil
 }
 
-func (s *Service) listUnitReadingsByPeriod(
-	ctx context.Context,
-	unit *domainunit.Unit,
-	currentMonth string,
-) (map[string]map[int]map[int]*domainmeterreading.MeterReading, error) {
-	readingsByPeriod := make(map[string]map[int]map[int]*domainmeterreading.MeterReading)
-	readings, err := s.meterReadingRepo.List(ctx, unit.AccountID, domainmeterreading.ListQuery{
-		UnitID: unit.ID, PeriodMonthTo: currentMonth,
-	})
+func (s *Service) GetTasks(ctx context.Context, q *TasksQuery) (*TaskPage, error) {
+	for _, date := range []string{q.From, q.To} {
+		if date != "" {
+			if _, err := time.Parse(time.DateOnly, date); err != nil {
+				return nil, rentbill.ErrInvalidDueDate
+			}
+		}
+	}
+	if q.To != "" && q.From > q.To {
+		return nil, rentbill.ErrInvalidDueDate
+	}
+	now := s.now().In(homeLocation)
+	summary, err := s.overview(ctx, q.UnitID, now, false, q.To)
 	if err != nil {
 		return nil, err
 	}
-	for _, reading := range readings {
-		if readingsByPeriod[reading.PeriodMonth] == nil {
-			readingsByPeriod[reading.PeriodMonth] = make(map[int]map[int]*domainmeterreading.MeterReading)
+	tasks := summary.Tasks
+	rows := []Task{}
+	for _, t := range tasks.Rows {
+		if q.From != "" && t.Date < q.From || q.To != "" && t.Date > q.To {
+			continue
 		}
-		if readingsByPeriod[reading.PeriodMonth][reading.RoomID] == nil {
-			readingsByPeriod[reading.PeriodMonth][reading.RoomID] = make(map[int]*domainmeterreading.MeterReading)
+		if q.FeeKind != "" && !slices.Contains(t.Fees, q.FeeKind) {
+			continue
 		}
-		readingsByPeriod[reading.PeriodMonth][reading.RoomID][reading.MeterItemID] = reading
+		switch q.Kind {
+		case "":
+		case "unissued":
+			if t.Date > now.Format(time.DateOnly) ||
+				(t.Kind != "read" && t.Kind != "issue" && t.Kind != "review") {
+				continue
+			}
+		case "upcoming":
+			if t.Date <= now.Format(time.DateOnly) ||
+				t.Date > now.AddDate(0, 0, 7).Format(time.DateOnly) {
+				continue
+			}
+		case "today":
+			if t.Date != now.Format(time.DateOnly) && t.FollowUp != now.Format(time.DateOnly) {
+				continue
+			}
+		case "overdue":
+			if t.OverdueDays == 0 {
+				continue
+			}
+		default:
+			if t.Kind != q.Kind {
+				continue
+			}
+		}
+		rows = append(rows, t)
 	}
-	return readingsByPeriod, nil
+	if q.Kind == "today" {
+		sort.SliceStable(rows, func(i, j int) bool {
+			a, b := rows[i], rows[j]
+			if a.UnitID != b.UnitID {
+				return a.UnitID < b.UnitID
+			}
+			if a.Floor != nil && b.Floor != nil && *a.Floor != *b.Floor {
+				return *a.Floor < *b.Floor
+			}
+			return a.RoomNo < b.RoomNo
+		})
+	}
+	tasks.Total = len(rows)
+	indices := make(map[int]int)
+	tasks.Rows = []Task{}
+	for i, row := range rows {
+		if _, seen := indices[row.TenantID]; !seen {
+			indices[row.TenantID] = len(indices)
+		}
+		if q.GroupByLease {
+			i = indices[row.TenantID]
+		}
+		if i >= q.Offset && (q.Limit == 0 || i-q.Offset < q.Limit) {
+			tasks.Rows = append(tasks.Rows, row)
+		}
+	}
+	tasks.LeaseCount = len(indices)
+	return &tasks, nil
 }
 
-func (s *Service) canViewUnit(
+func (s *Service) overview(
 	ctx context.Context,
-	accountID string,
-	unitID int,
-	permissionCode string,
-) (bool, error) {
-	if err := s.rbacService.RequireUnitPermission(
-		ctx,
-		accountID,
-		unitID,
-		permissionCode,
-	); err != nil {
-		if errors.Is(err, domainrbac.ErrForbidden) ||
-			errors.Is(err, domainrbac.ErrUnitNotInAccount) {
-			return false, nil
+	uid int,
+	end time.Time,
+	reportOnly bool,
+	through string,
+) (*Summary, error) {
+	id, err := app.AccountIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	units, err := s.unitRepo.List(ctx, unit.ListQuery{AccountID: id, Scope: unit.ListScopeAll})
+	if err != nil {
+		return nil, err
+	}
+	now := s.now().In(homeLocation)
+	today := now.Format(time.DateOnly)
+	if through == "" {
+		through = now.AddDate(0, 0, 7).Format(time.DateOnly)
+	}
+	result := &Summary{
+		CurrentMonth: now.Format("2006-01"),
+		Report:       newReport(end),
+		LeaseAlerts:  []LeaseAlert{},
+		Tasks:        TaskPage{Rows: []Task{}},
+	}
+	for _, u := range units {
+		if uid != 0 && u.ID != uid {
+			continue
 		}
-		return false, err
-	}
-	return true, nil
-}
-
-func isRoomMeterReadingComplete(
-	room *domainroom.Room,
-	readings map[int]*domainmeterreading.MeterReading,
-) (bool, bool) {
-	meterItemIDs := roomMeterItemIDs(room)
-	if len(meterItemIDs) == 0 {
-		return true, false
-	}
-	for _, meterItemID := range meterItemIDs {
-		reading := readings[meterItemID]
-		if reading == nil || reading.UsageAmount == nil {
-			return false, true
+		result.BuildingCount++
+		view, err := s.visibility(ctx, id, u)
+		if err != nil {
+			return nil, err
+		}
+		if view.readings {
+			result.Tasks.ReadingUnits++
+		}
+		if !reportOnly && view.rooms {
+			result.RoomUnitCount++
+			for _, vacant := range []bool{true, false} {
+				n, err := s.roomRepo.Count(
+					ctx,
+					u.AccountID,
+					room.ListQuery{UnitID: u.ID, IsActive: &vacant},
+				)
+				if err != nil {
+					return nil, err
+				}
+				if vacant {
+					result.VacantRoomCount += n
+				} else {
+					result.RentedRoomCount += n
+				}
+				result.RoomCount += n
+			}
+		}
+		if !view.bills && (reportOnly || !view.readings && !view.tenants) {
+			continue
+		}
+		if view.bills {
+			result.Report.UnitCount++
+			if view.tenants {
+				result.Report.DepositUnits++
+			}
+		}
+		books, err := s.books.List(ctx, rentbill.Scope{Owner: u.AccountID, UnitID: u.ID})
+		if err != nil {
+			return nil, err
+		}
+		expiring := 0
+		expiryLimit := now.AddDate(0, 0, 30).Format(time.DateOnly)
+		for _, b := range books {
+			if view.bills {
+				result.Report.addBook(u, b, today, view, reportOnly)
+			}
+			if view.tenants && b.Lease.CheckoutDate == nil &&
+				b.Lease.EndDate <= expiryLimit {
+				expiring++
+			}
+			if err := result.addTasks(
+				u,
+				b,
+				view,
+				today,
+				through,
+				max(through, expiryLimit),
+			); err != nil {
+				return nil, err
+			}
+		}
+		if expiring > 0 {
+			result.LeaseAlerts = append(
+				result.LeaseAlerts,
+				LeaseAlert{UnitID: u.ID, UnitName: u.Name, Count: expiring},
+			)
 		}
 	}
-	return true, true
+	if uid != 0 && result.BuildingCount == 0 {
+		return nil, rbac.ErrForbidden
+	}
+	months := result.Report.Months
+	current, previous := months[len(months)-1], months[len(months)-2]
+	result.CurrentMonthIncomeCents = current.NetIncome
+	result.PreviousMonthIncomeCents = previous.NetIncome
+	result.CurrentMonthUnpaidBillCount = current.UnpaidCount
+	result.MonthlyIncomeGrowthCents = current.NetIncome - previous.NetIncome
+	result.finishTasks(today)
+	return result, nil
 }
 
-func roomMeterItemIDs(room *domainroom.Room) []int {
-	ids := make([]int, 0, len(room.MeterItems))
-	for _, item := range room.MeterItems {
-		if item.CalcType != domainmeteritem.CalcTypeFixed {
-			ids = append(ids, item.ID)
+func (s *Summary) addTasks(
+	u *unit.Unit,
+	b *rentbill.Book,
+	view visibility,
+	today, until, expiryLimit string,
+) error {
+	v := b.Lease
+	base := Task{
+		UnitID:   u.ID,
+		UnitName: u.Name,
+		TenantID: v.ID,
+		RoomID:   v.RoomID,
+		Archived: v.CheckoutDate != nil,
+	}
+	if view.rooms || view.readings || view.tenants {
+		base.RoomNo = v.RoomNo
+		base.Floor = &v.Floor
+	}
+	if view.tenants {
+		base.Name, base.Phone = v.Name, v.Phone
+	}
+	plan, err := b.Plan()
+	if err != nil {
+		return err
+	}
+	tasks := &s.Tasks
+	if v.CheckoutDate == nil && view.tenants && v.EndDate <= expiryLimit {
+		row := base
+		row.Kind, row.Description, row.Date = "expiry", "合同到期 · 确认续租或交房", v.EndDate
+		if v.EndDate < today {
+			row.Description = "待确认续住或交房"
+			row.Date = tenant.DayAfter(v.EndDate)
+		}
+		tasks.Rows = append(tasks.Rows, row)
+	}
+	pending := len(b.Reviews) > 0 || len(plan.Changes) > 0
+	if pending && view.bills {
+		row := base
+		row.Date, row.Kind, row.Description = today, "review", "抄表或租约变更，需核对金额"
+		tasks.Rows = append(tasks.Rows, row)
+	}
+	unissued := map[string]bool{}
+	for _, g := range plan.Groups {
+		if g.Date > until {
+			continue
+		}
+		row := base
+		row.Date = g.Date
+		if g.Missing > 0 && view.readings {
+			row.Missing = g.Missing
+			row.Fees = []string{"METER"}
+			row.Kind = "read"
+			row.Description = "待抄 " + strings.Join(g.MissingItems, "、")
+			if g.Date == v.StartDate {
+				row.Description = "补入住表底 · " + strings.Join(g.MissingItems, "、")
+			}
+			if g.Date <= today {
+				tasks.Missing += g.Missing
+			}
+		}
+		if view.bills && (len(g.Lines) > 0 || g.Missing > 0) {
+			if g.Date <= today {
+				period := g.Date[:7]
+				if month := s.Report.month(period); month != nil {
+					month.Expected += g.Amount
+				}
+				if month := s.Report.month(period); month != nil && !unissued[period] {
+					month.Unissued++
+					unissued[period] = true
+				}
+			}
+			if row.Kind == "" {
+				row.Kind = "issue"
+				row.Description = "待出账"
+				if g.Missing > 0 {
+					row.Description = "缺读数，等待抄表"
+				}
+			}
+			if len(g.Lines) > 0 {
+				fees := map[string]bool{}
+				for _, line := range g.Lines {
+					fees[line.Kind] = true
+				}
+				var parts []string
+				for _, fee := range []struct{ key, label string }{{"RENT", "房租"}, {"FIXED", "固定费"}, {"METER", "水电"}} {
+					if fees[fee.key] {
+						if !slices.Contains(row.Fees, fee.key) {
+							row.Fees = append(row.Fees, fee.key)
+						}
+						parts = append(parts, fee.label)
+					}
+				}
+				row.Description += " · " + strings.Join(parts, " + ")
+				row.Amount = &g.Amount
+			}
+		}
+		if row.Kind != "" {
+			tasks.Rows = append(tasks.Rows, row)
 		}
 	}
-	if room.MeterItems != nil {
-		return ids
+	if len(unissued) > 0 || pending && view.bills {
+		tasks.Unissued++
 	}
-	return room.MeterItemIDs
-}
-
-func newHomeTodo(title string, description string, tag string) *Todo {
-	return &Todo{
-		Title:       title,
-		Description: description,
-		Tag:         tag,
+	if !view.bills {
+		return nil
 	}
-}
-
-type unitTodoResult struct {
-	currentMeterReadings []Todo
-	meterReadings        []Todo
-	billGenerations      []Todo
-	rentCollections      []Todo
-}
-
-type homeTodoBuckets struct {
-	currentMeterReadings []Todo
-	meterReadings        []Todo
-	billGenerations      []Todo
-	rentCollections      []Todo
-}
-
-func (b *homeTodoBuckets) append(result *unitTodoResult) {
-	b.currentMeterReadings = append(b.currentMeterReadings, result.currentMeterReadings...)
-	b.meterReadings = append(b.meterReadings, result.meterReadings...)
-	b.billGenerations = append(b.billGenerations, result.billGenerations...)
-	b.rentCollections = append(b.rentCollections, result.rentCollections...)
-}
-
-func (b *homeTodoBuckets) todos(limit int) []Todo {
-	todos := make([]Todo, 0, len(b.currentMeterReadings)+len(b.meterReadings)+len(b.billGenerations)+len(b.rentCollections))
-	todos = append(todos, b.currentMeterReadings...)
-	todos = append(todos, b.meterReadings...)
-	todos = append(todos, b.billGenerations...)
-	todos = append(todos, b.rentCollections...)
-	if limit > 0 && len(todos) > limit {
-		return todos[:limit]
+	if view.tenants {
+		tasks.Deposits += b.DepositBalance()
 	}
-	return todos
-}
-
-// currentAndPreviousMonth 返回当前月份和上一月份的 YYYY-MM 表示。
-func (s *Service) currentAndPreviousMonth() (string, string) {
-	return currentAndPreviousMonth(s.currentTime())
-}
-
-func currentAndPreviousMonth(now time.Time) (string, string) {
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-	return monthStart.Format("2006-01"), monthStart.AddDate(0, -1, 0).Format("2006-01")
-}
-
-func (s *Service) currentTime() time.Time {
-	return s.now()
-}
-
-func meterReadingTodoDescription(unit *domainunit.Unit, month string, missingCount int, now time.Time) string {
-	now = now.In(homeLocation)
-	if month < now.Format("2006-01") {
-		return fmt.Sprintf("%s 月抄表已逾期，还有 %d 间房未抄表", month, missingCount)
+	owed, overdue, credit := 0, false, 0
+	for _, bill := range b.Bills {
+		if bill.Balance() == 0 && bill.Credit() == 0 {
+			continue
+		}
+		row := base
+		row.Date = bill.DueDate
+		row.BillID = bill.ID
+		row.Settled = bill.Settled
+		for _, item := range bill.Items {
+			if !slices.Contains(row.Fees, item.Original.Kind) {
+				row.Fees = append(row.Fees, item.Original.Kind)
+			}
+		}
+		row.FollowUp = bill.FollowUpDate
+		if bill.Credit() > 0 {
+			credit += bill.Credit()
+			row.Kind, row.Description, row.Amount = "credit", "多收待退或转抵", new(bill.Credit())
+		} else {
+			owed += bill.Balance()
+			row.Kind, row.Description, row.Amount = "collect", "等待收款", new(bill.Balance())
+			row.OverdueDays = bill.DaysOverdue(today)
+			if bill.NotifiedDate == "" {
+				row.Description = "已出账 · 待通知"
+			}
+			if row.OverdueDays > 0 {
+				row.Description = fmt.Sprintf("逾期 %d 天", row.OverdueDays)
+				tasks.OverdueCount++
+				tasks.Overdue += bill.Balance()
+				tasks.Longest = max(tasks.Longest, row.OverdueDays)
+				overdue = true
+			}
+		}
+		tasks.Rows = append(tasks.Rows, row)
 	}
-	meterReadingDay := unit.Config.MeterReadingDay
-	if meterReadingDay < domainunit.MinMeterReadingDay || meterReadingDay > domainunit.MaxMeterReadingDay {
-		meterReadingDay = domainunit.DefaultMeterReadingDay
+	if overdue {
+		tasks.OverdueLeases++
 	}
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, homeLocation)
-	dueDate := meterReadingDueDate(monthStart, meterReadingDay)
-	switch {
-	case now.Day() < dueDate.Day():
-		return fmt.Sprintf("%s 月还有 %d 间房待抄表，计划 %s 抄表", month, missingCount, dueDate.Format("2006-01-02"))
-	case now.Day() == dueDate.Day():
-		return fmt.Sprintf("今日需完成 %s 月抄表，还有 %d 间房未抄表", month, missingCount)
-	default:
-		return fmt.Sprintf("%s 月抄表已逾期，还有 %d 间房未抄表", month, missingCount)
+	tasks.Credit += credit
+	if !view.tenants {
+		return nil
 	}
+	if v.CheckoutDate == nil {
+		if b.DepositReceived() < v.Deposit {
+			row := base
+			row.Date, row.Kind, row.Description, row.Amount = v.StartDate, "deposit", "押金待收", new(
+				v.Deposit-b.DepositReceived(),
+			)
+			tasks.Rows = append(tasks.Rows, row)
+		}
+		return nil
+	}
+	deferred := len(b.Settlements) > 0 && b.Settlements[len(b.Settlements)-1].Deferred
+	if owed > 0 || credit > 0 || len(plan.Groups) > 0 || pending || b.DepositBalance() > 0 ||
+		deferred {
+		tasks.PendingCount++
+		tasks.PendingRefund += b.DepositBalance() + credit
+		row := base
+		row.Kind, row.Description, row.Date = "checkout", "退租待结算", *v.CheckoutDate
+		if len(b.Settlements) > 0 {
+			row.FollowUp = b.Settlements[len(b.Settlements)-1].FollowUp
+		}
+		tasks.Rows = append(tasks.Rows, row)
+	}
+	return nil
 }
 
-func meterReadingDueDate(monthStart time.Time, meterReadingDay int) time.Time {
-	lastDay := monthStart.AddDate(0, 1, -1).Day()
-	if meterReadingDay > lastDay {
-		meterReadingDay = lastDay
+func (s *Summary) finishTasks(today string) {
+	tasks := &s.Tasks
+	tasks.Total = len(tasks.Rows)
+	todayIDs := map[int]bool{}
+	leases := map[int]bool{}
+	for _, r := range tasks.Rows {
+		leases[r.TenantID] = true
+		if r.Date == today || r.FollowUp == today {
+			tasks.TodayMissing += r.Missing
+			todayIDs[r.TenantID] = true
+		}
 	}
-	return time.Date(
-		monthStart.Year(),
-		monthStart.Month(),
-		meterReadingDay,
-		0,
-		0,
-		0,
-		0,
-		monthStart.Location(),
-	)
+	tasks.LeaseCount = len(leases)
+	tasks.TodayCount = len(todayIDs)
+	rank := func(t Task) int {
+		switch {
+		case t.OverdueDays > 0:
+			return 0
+		case t.Date == today || t.FollowUp == today:
+			return 1
+		case t.Date < today:
+			return 2
+		default:
+			return 3
+		}
+	}
+	sort.SliceStable(tasks.Rows, func(i, j int) bool {
+		a, b := tasks.Rows[i], tasks.Rows[j]
+		if rank(a) != rank(b) {
+			return rank(a) < rank(b)
+		}
+		if a.Date != b.Date {
+			return a.Date < b.Date
+		}
+		return a.RoomNo < b.RoomNo
+	})
+	for _, row := range tasks.Rows[:min(10, len(tasks.Rows))] {
+		s.Todos = append(
+			s.Todos,
+			Todo{
+				UnitID:      row.UnitID,
+				PeriodMonth: row.Date[:7],
+				Tag:         row.Kind,
+				Title:       row.UnitName,
+				Description: row.Description,
+			},
+		)
+	}
 }

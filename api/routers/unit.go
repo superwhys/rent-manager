@@ -7,9 +7,8 @@ import (
 	"github.com/miebyte/goutils/ginutils"
 
 	apiresponse "github.com/superwhys/rent-manager/api/response"
-	appmeterreading "github.com/superwhys/rent-manager/internal/app/meterreading"
+	"github.com/superwhys/rent-manager/internal/app/billing"
 	apprbac "github.com/superwhys/rent-manager/internal/app/rbac"
-	apprentbill "github.com/superwhys/rent-manager/internal/app/rentbill"
 	approom "github.com/superwhys/rent-manager/internal/app/room"
 	appunit "github.com/superwhys/rent-manager/internal/app/unit"
 	"github.com/superwhys/rent-manager/internal/xerr"
@@ -20,8 +19,7 @@ func UnitRouter(
 	unitService *appunit.Service,
 	roomService *approom.Service,
 	rbacService *apprbac.Service,
-	meterReadingService *appmeterreading.Service,
-	rentBillService *apprentbill.Service,
+	books *billing.Service,
 ) ginutils.Option {
 	return ginutils.WithGroupHandlers(
 		ginutils.WithHandler(http.MethodPost, "", CreateUnitHandler(unitService)),
@@ -42,17 +40,43 @@ func UnitRouter(
 		ginutils.WithHandler(
 			http.MethodGet,
 			"/:unit_id/meter-readings",
-			GetUnitMeterReadingsHandler(meterReadingService),
+			GetUnitMeterReadingsHandler(books),
 		),
 		ginutils.WithHandler(
 			http.MethodGet,
 			"/:unit_id/rent-bills",
-			ListUnitRentBillsHandler(rentBillService),
+			ListUnitRentBillsHandler(books),
 		),
 		ginutils.WithHandler(
 			http.MethodPost,
 			"/:unit_id/rent-bills/generate",
-			GenerateUnitRentBillsHandler(rentBillService),
+			GenerateUnitRentBillsHandler(books),
+		),
+		ginutils.WithHandler(
+			http.MethodPost,
+			"/:unit_id/rent-bills/preview",
+			PreviewBillsHandler(books),
+		),
+		ginutils.WithHandler(
+			http.MethodGet,
+			"/:unit_id/rent-bills/summary",
+			BillPageHandler(books),
+		),
+		ginutils.WithHandler(http.MethodPost, "/:unit_id/payments", CollectHandler(books)),
+		ginutils.WithHandler(
+			http.MethodGet,
+			"/:unit_id/tenants/:tenant_id/account",
+			LeaseAccountHandler(books),
+		),
+		ginutils.WithHandler(
+			http.MethodPost,
+			"/:unit_id/tenants/:tenant_id/checkout/preview",
+			PreviewCheckoutHandler(books),
+		),
+		ginutils.WithHandler(
+			http.MethodPost,
+			"/:unit_id/tenants/:tenant_id/checkout",
+			CheckoutHandler(books),
 		),
 		ginutils.WithHandler(
 			http.MethodGet,
@@ -115,7 +139,7 @@ func ListUnitsHandler(unitService *appunit.Service) gin.HandlerFunc {
 // @Tags unit
 // @Produce json
 // @Param unit_id path int true "单元ID"
-// @Success 200 {object} ginutils.Ret[unit.UnitResponse]
+// @Success 200 {object} ginutils.Ret[unit.UnitListResponse]
 // @Security BearerAuth
 // @Router /units/{unit_id} [get]
 func GetUnitHandler(unitService *appunit.Service) gin.HandlerFunc {
@@ -124,7 +148,7 @@ func GetUnitHandler(unitService *appunit.Service) gin.HandlerFunc {
 		if apiresponse.HandleRouterError(c, err, "get unit failed", xerr.ErrSysInternal) {
 			return
 		}
-		c.JSON(http.StatusOK, apiresponse.ResponseWithData(appunit.ToUnitResponse(unit)))
+		c.JSON(http.StatusOK, apiresponse.ResponseWithData(appunit.ToUnitSummaryResponse(unit)))
 	})
 }
 

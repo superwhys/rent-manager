@@ -9,6 +9,15 @@ export interface Room {
   unit_id: number
   room_type_id: number
   is_active: boolean
+  has_tenant: boolean
+  current_rent?: number
+  deposit_months?: number
+  deposit_amount?: number
+  future_rent?: number
+  future_rent_date?: string
+  next_rent_date?: string
+  next_reading_date?: string
+  rent_payment_months?: number
   meter_items: MeterItem[]
 }
 
@@ -23,10 +32,10 @@ export interface RoomInput {
 
 export interface RoomUpdateInput extends RoomInput {
   unit_id: number
-  is_active: boolean
 }
 
 export interface RoomQuery {
+  room_no?: string
   limit?: number
   offset?: number
   room_type_id?: number

@@ -32,6 +32,14 @@ func newMeterReading(db *gorm.DB, opts ...gen.DOOption) meterReading {
 	_meterReading.UpdatedAt = field.NewTime(tableName, "updated_at")
 	_meterReading.DeletedAt = field.NewTime(tableName, "deleted_at")
 	_meterReading.PeriodMonth = field.NewString(tableName, "period_month")
+	_meterReading.TenantID = field.NewInt(tableName, "tenant_id")
+	_meterReading.PointKey = field.NewString(tableName, "point_key")
+	_meterReading.Version = field.NewInt(tableName, "version")
+	_meterReading.ScheduledDate = field.NewString(tableName, "scheduled_date")
+	_meterReading.Kind = field.NewString(tableName, "kind")
+	_meterReading.NewBaseline = field.NewFloat64(tableName, "new_baseline")
+	_meterReading.SharedPointID = field.NewInt(tableName, "shared_point_id")
+	_meterReading.Combined = field.NewBool(tableName, "combined")
 	_meterReading.PreviousReading = field.NewFloat64(tableName, "previous_reading")
 	_meterReading.CurrentReading = field.NewFloat64(tableName, "current_reading")
 	_meterReading.UsageAmount = field.NewFloat64(tableName, "usage_amount")
@@ -90,6 +98,14 @@ type meterReading struct {
 	UpdatedAt       field.Time
 	DeletedAt       field.Time
 	PeriodMonth     field.String
+	TenantID        field.Int
+	PointKey        field.String
+	Version         field.Int
+	ScheduledDate   field.String
+	Kind            field.String
+	NewBaseline     field.Float64
+	SharedPointID   field.Int
+	Combined        field.Bool
 	PreviousReading field.Float64
 	CurrentReading  field.Float64
 	UsageAmount     field.Float64
@@ -123,6 +139,14 @@ func (m *meterReading) updateTableName(table string) *meterReading {
 	m.UpdatedAt = field.NewTime(table, "updated_at")
 	m.DeletedAt = field.NewTime(table, "deleted_at")
 	m.PeriodMonth = field.NewString(table, "period_month")
+	m.TenantID = field.NewInt(table, "tenant_id")
+	m.PointKey = field.NewString(table, "point_key")
+	m.Version = field.NewInt(table, "version")
+	m.ScheduledDate = field.NewString(table, "scheduled_date")
+	m.Kind = field.NewString(table, "kind")
+	m.NewBaseline = field.NewFloat64(table, "new_baseline")
+	m.SharedPointID = field.NewInt(table, "shared_point_id")
+	m.Combined = field.NewBool(table, "combined")
 	m.PreviousReading = field.NewFloat64(table, "previous_reading")
 	m.CurrentReading = field.NewFloat64(table, "current_reading")
 	m.UsageAmount = field.NewFloat64(table, "usage_amount")
@@ -160,12 +184,20 @@ func (m *meterReading) GetFieldByName(fieldName string) (field.OrderExpr, bool) 
 }
 
 func (m *meterReading) fillFieldMap() {
-	m.fieldMap = make(map[string]field.Expr, 16)
+	m.fieldMap = make(map[string]field.Expr, 24)
 	m.fieldMap["id"] = m.ID
 	m.fieldMap["created_at"] = m.CreatedAt
 	m.fieldMap["updated_at"] = m.UpdatedAt
 	m.fieldMap["deleted_at"] = m.DeletedAt
 	m.fieldMap["period_month"] = m.PeriodMonth
+	m.fieldMap["tenant_id"] = m.TenantID
+	m.fieldMap["point_key"] = m.PointKey
+	m.fieldMap["version"] = m.Version
+	m.fieldMap["scheduled_date"] = m.ScheduledDate
+	m.fieldMap["kind"] = m.Kind
+	m.fieldMap["new_baseline"] = m.NewBaseline
+	m.fieldMap["shared_point_id"] = m.SharedPointID
+	m.fieldMap["combined"] = m.Combined
 	m.fieldMap["previous_reading"] = m.PreviousReading
 	m.fieldMap["current_reading"] = m.CurrentReading
 	m.fieldMap["usage_amount"] = m.UsageAmount

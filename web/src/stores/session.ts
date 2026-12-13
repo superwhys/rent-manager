@@ -4,6 +4,7 @@ import {
   loginEmail,
   loginPassword,
   registerEmail,
+  resetPassword,
   revokeSession,
   updateAccount,
 } from '@/api/auth'
@@ -122,6 +123,11 @@ export function useSession() {
     },
     async register(body: RegisterRequest, signal?: AbortSignal) {
       const result = await registerEmail(body, signal)
+      signal?.throwIfAborted()
+      acceptSession(result, result.access_token)
+    },
+    async resetPassword(body: RegisterRequest, signal?: AbortSignal) {
+      const result = await resetPassword(body, signal)
       signal?.throwIfAborted()
       acceptSession(result, result.access_token)
     },

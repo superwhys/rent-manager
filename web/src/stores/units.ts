@@ -1,4 +1,5 @@
 import { computed, ref, watch } from 'vue'
+import { getAccess } from '@/api/access'
 import { listUnits } from '@/api/units'
 import type { Unit } from '@/types/units'
 import { errorMessage } from '@/utils/format'
@@ -10,6 +11,38 @@ const error = ref('')
 const selectionStoragePrefix = 'rent-manager.selected-unit.'
 let accountId: string | undefined
 let sequence = 0
+let accessSequence = 0
+const grants = ref<Record<number, string[]>>()
+const accessVersion = ref(0)
+const accessError = ref('')
+const accessLoading = ref(false)
+const selectedUnit = computed(() => units.value.find((unit) => unit.id === selectedUnitId.value))
+
+function can(permission: string, unit = selectedUnit.value) {
+  return !!unit && (unit.is_owner || !!grants.value?.[unit.id]?.includes(permission))
+}
+
+function replaceGrants(next: Record<number, string[]>) {
+  // 接口按房源和权限编码排序。只在权限变化时刷新汇总，普通切回页面保留筛选。
+  if (grants.value && JSON.stringify(grants.value) !== JSON.stringify(next)) accessVersion.value++
+  grants.value = next
+}
+
+async function loadAccess() {
+  const current = ++accessSequence
+  accessLoading.value = true
+  accessError.value = ''
+  try {
+    const result = await getAccess()
+    if (current === accessSequence) replaceGrants(result.grants)
+  } catch (cause) {
+    if (current !== accessSequence) return
+    replaceGrants({})
+    accessError.value = errorMessage(cause)
+  } finally {
+    if (current === accessSequence) accessLoading.value = false
+  }
+}
 
 function cachedUnitId(): number | undefined {
   if (!accountId) return
@@ -56,6 +89,11 @@ async function loadUnits() {
 
 export function resetUnits(nextAccountId?: string) {
   sequence++
+  accessSequence++
+  grants.value = undefined
+  accessVersion.value = 0
+  accessError.value = ''
+  accessLoading.value = false
   accountId = undefined
   units.value = []
   selectedUnitId.value = undefined
@@ -71,9 +109,12 @@ export function useUnits() {
     loading,
     error,
     loadUnits,
-    selectedUnit: computed(() =>
-      units.value.find((unit) => unit.id === selectedUnitId.value),
-    ),
+    selectedUnit,
+    can,
+    loadAccess,
+    accessVersion,
+    accessError,
+    accessLoading,
     setSelectedUnit(id: number) {
       selectedUnitId.value = id
     },

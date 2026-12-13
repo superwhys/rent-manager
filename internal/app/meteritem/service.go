@@ -107,7 +107,18 @@ func (s *Service) UpdateMeterItem(
 	}
 
 	item.ID = cmd.MeterItemID
+	if cmd.Remark != nil && item.Remark == nil {
+		item.Remark = new("")
+	}
 	return s.repo.Update(ctx, item)
+}
+
+func (s *Service) DeleteMeterItem(ctx context.Context, id int) error {
+	accountID, err := appcore.AccountIDFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	return s.repo.Delete(ctx, accountID, id)
 }
 
 func (s *Service) readAccountID(ctx context.Context, unitID int) (string, error) {

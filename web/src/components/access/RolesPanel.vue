@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, shallowRef, watch } from 'vue'
 import AsyncState from '@/components/common/AsyncState.vue'
-import type {
-  BindingAction,
-  PermissionGroup,
-  Role,
-  RoleInput,
-} from '@/types/access'
+import AppDialog from '@/components/common/AppDialog.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
+import type { PermissionGroup, Role, RoleInput } from '@/types/access'
+import { effectiveCodes, togglePermission } from '@/utils/accessValidation'
 
 const props = defineProps<{
   roles: Role[]
@@ -21,349 +19,341 @@ const emit = defineEmits<{
   retry: []
   save: [id: number | null, value: RoleInput]
   remove: [role: Role]
-  bind: [id: number, ids: number[], action: BindingAction]
+  assign: [role: Role]
   clearError: []
 }>()
-const editing = ref(false)
-const selectedId = ref<number | null>(null)
-const draft = reactive({ name: '', is_default_owner: false, is_active: true })
-const bindingRole = ref<Role | null>(null)
-const bindingIds = ref<number[]>([])
-const bindingAction = ref<BindingAction>('add')
-const canSave = computed(() => draft.name.trim().length > 0 && !props.busy)
-const bindingOptions = computed(() =>
-  props.groups.filter((group) =>
-    bindingAction.value === 'remove'
-      ? bindingRole.value?.permission_group_ids.includes(group.id)
-      : !bindingRole.value?.permission_group_ids.includes(group.id),
-  ),
+const editing = shallowRef(false)
+const selected = shallowRef<Role>()
+const draft = reactive({
+  name: '',
+  active: true,
+  codes: [] as string[],
+  groupIDs: [] as number[],
+})
+const builtin = computed(() => props.groups.filter((group) => group.builtin && group.is_active))
+const custom = computed(() => props.groups.filter((group) => !group.builtin))
+const fromGroups = computed(() => effectiveCodes(custom.value, draft.groupIDs))
+const presets = [
+  { label: '抄表员', codes: ['meter_reading.manage'] },
+  { label: '代收员', codes: ['room.view', 'rent_bill.collect'] },
+  { label: '财务', codes: ['room.view', 'rent_bill.manage'] },
+  {
+    label: '租赁管家',
+    codes: ['unit.view', 'room.manage', 'tenant.manage', 'meter_reading.manage'],
+  },
+  { label: '只读', codes: ['unit.view', 'room.view', 'room_type.view', 'meter_item.view'] },
+]
+const rows = [
+  { name: '房源资料', view: 'unit.view', manage: 'unit.update' },
+  { name: '房间', view: 'room.view', manage: 'room.manage' },
+  { name: '租客与租约', view: 'tenant.view', manage: 'tenant.manage' },
+  { name: '月度抄表', view: 'meter_reading.view', manage: 'meter_reading.manage' },
+  { name: '租金账单', view: 'rent_bill.view', manage: 'rent_bill.manage' },
+  { name: '房型目录', view: 'room_type.view' },
+  { name: '收费项目录', view: 'meter_item.view' },
+]
+const allCodes = computed(() => new Set([...draft.codes, ...fromGroups.value]))
+const canSave = computed(
+  () => !props.loading && !props.busy && !props.error && builtin.value.length && draft.name.trim(),
 )
-
-function boundGroupNames(role: Role) {
-  return (
-    role.permission_group_ids
-      .map((id) => props.groups.find((group) => group.id === id)?.name ?? `#${id}`)
-      .join('、') || '尚未绑定权限组'
-  )
-}
+const roleList = computed(() =>
+  props.roles.map((role) => {
+    const codes = effectiveCodes(props.groups, role.permission_group_ids)
+    const scope = rows
+      .filter((row) => codes.includes(row.view) || (row.manage && codes.includes(row.manage)))
+      .map((row) => row.name + (row.manage && codes.includes(row.manage) ? ' · 管理' : ' · 查看'))
+    if (codes.includes('rent_bill.collect') && !codes.includes('rent_bill.manage'))
+      scope.push('代收账款')
+    return { role, scope }
+  }),
+)
 
 function edit(role?: Role) {
   emit('clearError')
-  selectedId.value = role?.id ?? null
-  Object.assign(draft, {
-    name: role?.name ?? '',
-    is_default_owner: role?.is_default_owner ?? false,
-    is_active: role?.is_active ?? true,
-  })
+  selected.value = role
+  draft.name = role?.name ?? ''
+  draft.active = role?.is_active ?? true
+  const ids = role?.permission_group_ids ?? []
+  draft.codes = effectiveCodes(builtin.value, ids)
+  draft.groupIDs = ids.filter((id) => !builtin.value.some((g) => g.id === id))
   editing.value = true
+}
+function preset(item: (typeof presets)[number]) {
+  draft.codes = item.codes.reduce<string[]>(
+    (codes, code) => (codes.includes(code) ? codes : togglePermission(codes, code)),
+    [],
+  )
+  if (!draft.name || presets.some((p) => p.label === draft.name)) draft.name = item.label
 }
 function save() {
   if (!canSave.value) return
-  emit('save', selectedId.value, { ...draft, name: draft.name.trim() })
-}
-function openBinding(role: Role) {
-  emit('clearError')
-  bindingRole.value = role
-  bindingIds.value = []
-  bindingAction.value = 'add'
-}
-function bind() {
-  if (!bindingRole.value || !bindingIds.value.length || props.busy) return
-  emit('bind', bindingRole.value.id, [...bindingIds.value], bindingAction.value)
+  const ids = builtin.value
+    .filter((g) => draft.codes.includes(g.permission_codes[0]))
+    .map((g) => g.id)
+  emit('save', selected.value?.id ?? null, {
+    name: draft.name.trim(),
+    is_default_owner: selected.value?.is_default_owner ?? false,
+    is_active: draft.active,
+    permission_group_ids: [...ids, ...draft.groupIDs],
+  })
 }
 watch(
   () => props.savedVersion,
   () => {
     editing.value = false
-    bindingRole.value = null
   },
 )
-watch(bindingAction, () => {
-  bindingIds.value = []
-})
 </script>
 
 <template>
-  <section class="panel roles-panel">
-    <div class="toolbar">
-      <div>
-        <h2>我的角色</h2>
-        <p class="muted">为协作者准备合适的访问权限。</p>
-      </div>
-      <button class="btn btn-primary" :disabled="busy" @click="edit()">
-        新建角色
+  <section>
+    <div class="section-heading">
+      <p class="muted">先设置角色的权限，再选择房源和协作者。</p>
+      <button
+        class="btn btn-primary"
+        :disabled="busy || loading || !builtin.length"
+        @click="edit()"
+      >
+        <AppIcon name="plus" :size="18" />新建角色
       </button>
     </div>
     <AsyncState
       :loading="loading"
       :error="error"
-      :has-content="roles.length > 0"
+      :has-content="!!roles.length"
       :empty="!roles.length"
+      empty-title="还没有协作角色"
+      empty-description="可从抄表员、财务等常用角色开始，按需调整查看和管理权限。"
       @retry="emit('retry')"
     >
       <div class="role-list">
-        <article v-for="role in roles" :key="role.id" class="role-row">
-          <div class="role-symbol" aria-hidden="true">
-            {{ role.name.slice(0, 1) }}
+        <article v-for="{ role, scope } in roleList" :key="role.id" class="panel role-card">
+          <div class="role-name">
+            <span class="symbol" :class="role.is_active ? 'tone-blue' : 'tone-neutral'"
+              ><AppIcon name="shield"
+            /></span>
+            <h2>{{ role.name }}</h2>
+            <span v-if="!role.is_active" class="badge tone-neutral">停用</span>
           </div>
-          <div class="role-info">
-            <h3>
-              {{ role.name }}
-              <span v-if="!role.is_active" class="badge">已停用</span>
-            </h3>
-            <p class="muted">
-              {{ role.is_default_owner ? '默认所有者角色' : '协作角色' }} · #{{
-                role.id
-              }}
-            </p>
-            <p class="muted">已绑定：{{ boundGroupNames(role) }}</p>
+          <div class="scope">
+            <span v-for="label in scope" :key="label" class="badge tone-neutral">{{ label }}</span>
+            <span v-if="!scope.length" class="hint">仅可看到房源名称，尚未分配业务权限。</span>
           </div>
-          <div class="row-actions">
+          <div class="actions">
             <button
-              class="btn btn-secondary"
-              :disabled="busy"
-              @click="openBinding(role)"
-            >
-              权限组
-            </button>
-            <button
-              class="btn btn-secondary"
-              :disabled="busy"
-              @click="edit(role)"
-            >
-              编辑
-            </button>
-            <button
-              class="btn btn-danger"
+              class="icon-button remove"
+              :aria-label="'删除角色 ' + role.name"
               :disabled="busy"
               @click="emit('remove', role)"
             >
-              删除
+              <AppIcon name="trash" :size="18" />
+            </button>
+            <button class="btn" :disabled="busy || loading || !!error" @click="edit(role)">
+              编辑权限
+            </button>
+            <button
+              v-if="role.is_active"
+              class="btn grant"
+              :disabled="busy"
+              @click="emit('assign', role)"
+            >
+              分配角色
             </button>
           </div>
         </article>
       </div>
     </AsyncState>
-    <p
-      v-if="actionError && !editing && !bindingRole"
-      class="form-error"
-      role="alert"
+
+    <AppDialog
+      v-model="editing"
+      :title="selected ? '编辑角色权限' : '新建角色'"
+      width="600px"
+      :show-close="!busy"
+      :close-on-press-escape="!busy"
     >
-      {{ actionError }}
-    </p>
+      <form class="stack" @submit.prevent="save">
+        <label class="field"
+          ><span>角色名称</span
+          ><input
+            v-model="draft.name"
+            required
+            maxlength="85"
+            placeholder="例如抄表员"
+            :disabled="busy"
+        /></label>
+        <div v-if="!selected" class="presets">
+          <button
+            v-for="item in presets"
+            :key="item.label"
+            type="button"
+            class="badge"
+            @click="preset(item)"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+        <div class="permissions">
+          <div class="permission-row header">
+            <span>权限范围</span><span>查看</span><span>管理</span>
+          </div>
+          <div v-for="row in rows" :key="row.view" class="permission-row">
+            <span>{{ row.name }}</span>
+            <label v-for="code in [row.view, row.manage]" :key="code || 'none'">
+              <input
+                v-if="code"
+                type="checkbox"
+                :aria-label="row.name + (code === row.view ? '查看' : '管理')"
+                :checked="allCodes.has(code)"
+                :disabled="busy || fromGroups.includes(code)"
+                @change="draft.codes = togglePermission(draft.codes, code)"
+              />
+              <span v-else class="muted">—</span>
+            </label>
+          </div>
+        </div>
+        <el-checkbox
+          :model-value="allCodes.has('rent_bill.collect') || allCodes.has('rent_bill.manage')"
+          :disabled="
+            busy || fromGroups.includes('rent_bill.collect') || allCodes.has('rent_bill.manage')
+          "
+          @change="draft.codes = togglePermission(draft.codes, 'rent_bill.collect')"
+          >允许登记收款</el-checkbox
+        >
+        <p class="hint">
+          勾选管理时会同时选中使用该功能所需的查看权限。房型和收费项由房东维护，租客资料包含联系电话，账单管理包含开单、收款和取消。代收员不能退款或处置押金。
+        </p>
+        <div v-if="custom.length" class="field">
+          <span>附加权限组（选填）</span>
+          <el-select
+            v-model="draft.groupIDs"
+            aria-label="附加权限组"
+            multiple
+            clearable
+            placeholder="使用管理员预设的权限组"
+          >
+            <el-option
+              v-for="group in custom"
+              :key="group.id"
+              :value="group.id"
+              :label="group.name"
+              :disabled="!group.is_active"
+            />
+          </el-select>
+          <small v-if="draft.groupIDs.length"
+            >权限组提供的权限已勾选。移除对应权限组后可单独调整。</small
+          >
+        </div>
+        <div v-if="selected" class="between">
+          <label class="switch"
+            ><el-switch v-model="draft.active" aria-label="启用角色" />启用角色</label
+          >
+          <span class="hint">保存后，所有使用该角色的授权都会更新。</span>
+        </div>
+        <p v-if="actionError" class="form-error" role="alert">{{ actionError }}</p>
+        <div class="dialog-actions">
+          <span class="hint selected">{{ allCodes.size }} 项权限</span>
+          <button type="button" class="btn" :disabled="busy" @click="editing = false">取消</button>
+          <button type="submit" class="btn btn-primary" :disabled="!canSave">
+            {{ busy ? '正在保存…' : '保存角色' }}
+          </button>
+        </div>
+      </form>
+    </AppDialog>
   </section>
-
-  <el-dialog
-    v-model="editing"
-    :title="selectedId ? '编辑角色' : '新建角色'"
-    width="480px"
-    :close-on-click-modal="false"
-    :show-close="!busy"
-    :close-on-press-escape="!busy"
-  >
-    <form class="role-form" @submit.prevent="save">
-      <label class="field">
-        <span>角色名称</span>
-        <input
-          v-model="draft.name"
-          required
-          placeholder="例如：物业管家"
-          :disabled="busy"
-        />
-      </label>
-      <label class="check-field">
-        <input
-          v-model="draft.is_default_owner"
-          type="checkbox"
-          :disabled="busy"
-        />
-        <span>设为默认所有者角色</span>
-      </label>
-      <label v-if="selectedId" class="check-field">
-        <input v-model="draft.is_active" type="checkbox" :disabled="busy" />
-        <span>启用角色</span>
-      </label>
-      <p v-if="actionError" class="form-error" role="alert">
-        {{ actionError }}
-      </p>
-      <div class="dialog-actions">
-        <button
-          type="button"
-          class="btn btn-secondary"
-          :disabled="busy"
-          @click="editing = false"
-        >
-          取消
-        </button>
-        <button type="submit" class="btn btn-primary" :disabled="!canSave">
-          {{ busy ? '正在保存…' : '保存角色' }}
-        </button>
-      </div>
-    </form>
-  </el-dialog>
-
-  <el-dialog
-    :model-value="!!bindingRole"
-    :title="`${bindingRole?.name ?? ''} · 调整权限组`"
-    width="520px"
-    :close-on-click-modal="false"
-    :show-close="!busy"
-    :close-on-press-escape="!busy"
-    @update:model-value="
-      (value) => {
-        if (!value) bindingRole = null
-      }
-    "
-  >
-    <form class="role-form" @submit.prevent="bind">
-      <p class="muted">
-        当前绑定：{{ bindingRole ? boundGroupNames(bindingRole) : '' }}
-      </p>
-      <label class="field">
-        <span>本次操作</span>
-        <el-select
-          v-model="bindingAction"
-          :disabled="busy"
-          aria-label="权限组绑定操作"
-        >
-          <el-option value="add" label="添加权限组" />
-          <el-option value="remove" label="移除权限组" />
-        </el-select>
-      </label>
-      <label class="field">
-        <span>权限组</span>
-        <el-select
-          v-model="bindingIds"
-          multiple
-          placeholder="选择权限组"
-          :disabled="busy"
-        >
-          <el-option
-            v-for="group in bindingOptions"
-            :key="group.id"
-            :value="group.id"
-            :label="`${group.name} · ${group.code}`"
-          />
-        </el-select>
-      </label>
-      <p v-if="!groups.length" class="muted">
-        暂无可选权限组，请先在权限目录中查看或创建。
-      </p>
-      <p v-if="actionError" class="form-error" role="alert">
-        {{ actionError }}
-      </p>
-      <div class="dialog-actions">
-        <button
-          type="button"
-          class="btn btn-secondary"
-          :disabled="busy"
-          @click="bindingRole = null"
-        >
-          取消
-        </button>
-        <button
-          type="submit"
-          class="btn btn-primary"
-          :disabled="busy || !bindingIds.length"
-        >
-          {{
-            busy
-              ? '正在提交…'
-              : bindingAction === 'add'
-                ? '添加所选权限组'
-                : '移除所选权限组'
-          }}
-        </button>
-      </div>
-    </form>
-  </el-dialog>
 </template>
 
 <style scoped>
-.toolbar {
-  justify-content: space-between;
-}
-.roles-panel {
-  padding: 1.5rem;
-}
-.toolbar h2 {
-  margin: 0 0 0.35rem;
-}
-.toolbar p {
-  margin: 0;
-}
 .role-list {
-  margin-top: 1.25rem;
+  display: grid;
+  gap: 1.1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
 }
-.role-row {
+.role-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+.role-name,
+.scope,
+.presets,
+.switch {
   display: flex;
   align-items: center;
-  gap: 1rem;
-  padding: 1.1rem 0;
-  border-top: 1px solid var(--border, #e8e9ed);
+  gap: 0.65rem;
 }
-.role-symbol {
+.role-name h2 {
+  min-width: 0;
+  flex: 1;
+}
+.scope,
+.presets {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.scope .badge {
+  font-size: 0.78rem;
+  font-weight: 460;
+}
+.role-card .actions {
+  margin-top: auto;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--hairline);
+}
+.remove,
+.selected {
+  margin-right: auto;
+}
+.remove:hover {
+  color: var(--danger);
+  background: var(--red-soft);
+}
+.grant {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: transparent;
+}
+.presets button {
+  min-height: 2.25rem;
+  padding-inline: 0.9rem;
+}
+.permissions {
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  overflow: clip;
+}
+.permission-row {
+  display: grid;
+  grid-template-columns: 1fr 23% 23%;
+  padding: 0 1rem;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.65rem;
+  font-size: 0.9rem;
+}
+.permission-row + .permission-row {
+  border-top: 1px solid var(--hairline);
+}
+.permission-row label {
   display: grid;
   place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  flex: 0 0 auto;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-radius: 0.85rem;
-  font-weight: 600;
+  cursor: pointer;
+  min-height: 2.65rem;
 }
-.role-info {
-  flex: 1;
-  min-width: 0;
+.header {
+  background: var(--surface-secondary);
+  font-weight: 550;
 }
-.role-info h3 {
-  margin: 0;
-  font-size: 0.96rem;
-  overflow-wrap: anywhere;
+.header span:not(:first-child) {
+  text-align: center;
 }
-.role-info p {
-  margin: 0.25rem 0 0;
-  font-size: 0.8rem;
-}
-.row-actions,
-.dialog-actions {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-.dialog-actions {
-  justify-content: flex-end;
-  margin-top: 0.6rem;
-}
-.role-form {
-  display: grid;
-  gap: 1.25rem;
-}
-.check-field {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  min-height: 2.75rem;
-}
-.check-field input {
-  width: 1.05rem;
-  height: 1.05rem;
-}
-.form-error {
-  color: var(--danger);
-  font-size: 0.875rem;
-}
-@media (max-width: 640px) {
-  .roles-panel {
-    padding: 1rem;
+@media (max-width: 460px) {
+  .role-card .btn,
+  .dialog-actions .btn {
+    padding-inline: 0.75rem;
+    font-size: 0.86rem;
   }
-  .role-row {
-    flex-wrap: wrap;
-  }
-  .row-actions {
-    width: 100%;
-    justify-content: flex-end;
+  .dialog-actions .selected {
+    font-size: 0.77rem;
   }
 }
 </style>

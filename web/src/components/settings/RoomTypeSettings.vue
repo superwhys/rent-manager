@@ -1,14 +1,11 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import {
-  createRoomType,
-  deleteRoomType,
-  listRoomTypes,
-  updateRoomType,
-} from '@/api/roomTypes'
+import { createRoomType, deleteRoomType, listRoomTypes, updateRoomType } from '@/api/roomTypes'
 import { errorMessage } from '@/utils/format'
 import type { RoomType } from '@/types/roomTypes'
+import AppDialog from '@/components/common/AppDialog.vue'
+import PageHeader from '@/components/common/PageHeader.vue'
 import AsyncState from '@/components/common/AsyncState.vue'
 import AppIcon from '@/components/common/AppIcon.vue'
 
@@ -71,7 +68,7 @@ async function save() {
   if (saving.value) return
   const value = name.value.trim()
   if (!value || [...value].length > 12) {
-    formError.value = '房型名称需为 1–12 个字'
+    formError.value = '房型名称需为 1 至 12 个字符'
     return
   }
   saving.value = true
@@ -95,15 +92,11 @@ async function remove(type: RoomType) {
   if (deleting.value !== undefined) return
   deleting.value = type.id
   try {
-    await ElMessageBox.confirm(
-      `确认删除“${type.name}”房型？删除后无法恢复。`,
-      '删除房型',
-      {
-        confirmButtonText: '删除房型',
-        cancelButtonText: '保留房型',
-        type: 'warning',
-      },
-    )
+    await ElMessageBox.confirm(`确认删除“${type.name}”房型？删除后无法恢复。`, '删除房型', {
+      confirmButtonText: '删除房型',
+      cancelButtonText: '保留房型',
+      type: 'warning',
+    })
   } catch {
     deleting.value = undefined
     return
@@ -129,15 +122,17 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <PageHeader title="房型">
+    <template #actions>
+      <el-button type="primary" @click="openEditor()"
+        ><AppIcon name="plus" :size="18" />新增房型</el-button
+      >
+    </template>
+  </PageHeader>
   <section class="room-types panel">
     <div class="section-heading">
-      <div>
-        <h2>房型配置</h2>
-        <p class="muted">用清晰的房型名称，整理不同空间。</p>
-      </div>
-      <el-button type="primary" plain @click="openEditor()"
-        ><AppIcon name="plus" />新增房型</el-button
-      >
+      <h2>我的房型</h2>
+      <p class="hint">房型在自己的所有房源间共享，在用的房型不能删除。</p>
     </div>
     <form class="toolbar type-search" @submit.prevent="applySearch">
       <el-input
@@ -161,14 +156,11 @@ onUnmounted(() => {
       <div class="type-list">
         <div v-for="type in roomTypes" :key="type.id" class="type-row">
           <div class="type-name">
-            <AppIcon name="grid" /><strong>{{ type.name }}</strong
-            ><span class="muted">#{{ type.id }}</span>
+            <span class="symbol tone-purple"><AppIcon name="home" /></span
+            ><strong>{{ type.name }}</strong>
           </div>
           <div class="type-actions">
-            <el-button
-              text
-              :aria-label="`编辑${type.name}`"
-              @click="openEditor(type)"
+            <el-button text :aria-label="`编辑${type.name}`" @click="openEditor(type)"
               ><AppIcon name="edit"
             /></el-button>
             <el-button
@@ -186,14 +178,10 @@ onUnmounted(() => {
     </AsyncState>
     <div v-if="page > 0 || hasNext" class="type-pagination">
       <span class="muted">第 {{ page + 1 }} 页</span>
-      <el-button :disabled="page === 0 || loading" @click="changePage(-1)"
-        >上一页</el-button
-      >
-      <el-button :disabled="!hasNext || loading" @click="changePage(1)"
-        >下一页</el-button
-      >
+      <el-button :disabled="page === 0 || loading" @click="changePage(-1)">上一页</el-button>
+      <el-button :disabled="!hasNext || loading" @click="changePage(1)">下一页</el-button>
     </div>
-    <el-dialog
+    <AppDialog
       v-model="editorVisible"
       :title="editing ? '编辑房型' : '新增房型'"
       width="420px"
@@ -202,122 +190,55 @@ onUnmounted(() => {
       :close-on-press-escape="!saving"
       :show-close="!saving"
     >
-      <form @submit.prevent="save">
+      <form class="stack" @submit.prevent="save">
         <label class="type-label" for="room-type-name">房型名称</label>
-        <el-input
-          id="room-type-name"
-          v-model="name"
-          maxlength="12"
-          show-word-limit
-          placeholder="例如：阳光一居室"
-          autofocus
-        />
+        <el-input id="room-type-name" v-model="name" placeholder="例如：阳光一居室" autofocus />
+        <p class="hint">{{ [...name.trim()].length }} / 12 个字符</p>
         <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
         <div class="editor-actions">
-          <el-button :disabled="saving" @click="editorVisible = false"
-            >取消</el-button
-          >
-          <el-button type="primary" native-type="submit" :loading="saving"
-            >保存房型</el-button
-          >
+          <el-button :disabled="saving" @click="editorVisible = false">取消</el-button>
+          <el-button type="primary" native-type="submit" :loading="saving">保存房型</el-button>
         </div>
       </form>
-    </el-dialog>
+    </AppDialog>
   </section>
 </template>
 
 <style scoped>
-.room-types {
-  padding: 1.5rem;
-}
-.section-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 1rem;
-}
-.section-heading h2 {
-  font-size: 1.05rem;
-  margin: 0;
-  font-weight: 600;
-}
-.section-heading p {
-  font-size: 0.8rem;
-  margin: 0.45rem 0 0;
-}
 .type-search {
-  margin: 1.3rem 0 0.75rem;
+  width: min(100%, 25rem);
 }
 .type-search .el-input {
   flex: 1;
 }
-.type-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  padding: 0.8rem 0;
-  border-bottom: 1px solid var(--border, #eff1ee);
+.type-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  column-gap: 2rem;
 }
-.type-row:last-child {
-  border-bottom: 0;
-}
-.type-name {
-  display: flex;
-  gap: 0.65rem;
-  align-items: center;
-  min-width: 0;
-}
-.type-name :deep(svg) {
-  color: #779187;
-  flex-shrink: 0;
-}
-.type-name strong {
-  font-size: 0.86rem;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.type-name span {
-  font-size: 0.7rem;
-}
-.type-actions {
-  display: flex;
-  flex-shrink: 0;
-}
-.type-actions :deep(.el-button + .el-button) {
-  margin-left: 0;
-}
+.type-row,
+.type-name,
+.type-actions,
 .type-pagination {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.75rem;
+}
+.type-row {
+  justify-content: space-between;
+  padding: 0.95rem 0;
+  border-top: 1px solid var(--hairline);
+}
+.type-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.type-actions {
+  gap: 0.5rem;
+}
+.type-pagination {
+  justify-content: center;
   margin-top: 1rem;
-}
-.type-pagination > span {
-  margin-right: auto;
-  font-size: 0.75rem;
-}
-.type-label {
-  display: block;
-  margin-bottom: 0.65rem;
-  font-size: 0.85rem;
-}
-.form-error {
-  color: var(--el-color-danger);
-  font-size: 0.8rem;
-}
-.editor-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 1.5rem;
-  gap: 0.4rem;
-}
-@media (max-width: 480px) {
-  .room-types {
-    padding: 1.1rem;
-  }
-  .section-heading {
-    flex-wrap: wrap;
-  }
+  flex-wrap: wrap;
 }
 </style>

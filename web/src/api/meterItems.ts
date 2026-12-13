@@ -13,3 +13,5 @@ export const createMeterItem = (body: MeterItemInput) =>
   request<MeterItem>('/meter-items', { method: 'POST', body })
 export const updateMeterItem = (id: number, body: MeterItemInput) =>
   request<MeterItem>(`/meter-items/${id}`, { method: 'PUT', body })
+export const deleteMeterItem = (id: number) =>
+  request<null>(`/meter-items/${id}`, { method: 'DELETE' })

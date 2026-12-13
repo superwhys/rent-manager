@@ -33,13 +33,14 @@ type SaveRoomMonthCommand struct {
 type MeterReadingInput struct {
 	MeterItemID     int        `json:"meter_item_id"    validate:"required,min=1"`
 	PreviousReading *float64   `json:"previous_reading" validate:"omitempty,min=0"`
-	CurrentReading  float64    `json:"current_reading"  validate:"min=0"`
+	CurrentReading  *float64   `json:"current_reading"  validate:"required,min=0"`
 	ReadingTime     *time.Time `json:"reading_time"`
 	Remark          *string    `json:"remark"`
 }
 
 // MeterReadingLine 表示房间某个月一个抄表项的录入状态。
 type MeterReadingLine struct {
+	CanEditBaseline     bool
 	RoomID              int
 	PeriodMonth         string
 	MeterItem           *domainmeteritem.MeterItem
@@ -80,6 +81,7 @@ type UnitMonthReadings struct {
 
 // MeterReadingLineResponse 是单个抄表项的响应。
 type MeterReadingLineResponse struct {
+	CanEditBaseline     bool                           `json:"can_edit_baseline,omitempty"`
 	ID                  int                            `json:"id,omitempty"`
 	RoomID              int                            `json:"room_id"`
 	PeriodMonth         string                         `json:"period_month"`
@@ -152,6 +154,7 @@ func ToRoomMonthReadingsResponse(roomMonth *RoomMonthReadings) RoomMonthReadings
 // ToMeterReadingLineResponse 将抄表项录入状态转换为响应。
 func ToMeterReadingLineResponse(line *MeterReadingLine) MeterReadingLineResponse {
 	response := MeterReadingLineResponse{
+		CanEditBaseline:     line.CanEditBaseline,
 		RoomID:              line.RoomID,
 		PeriodMonth:         line.PeriodMonth,
 		MeterItem:           appmeteritem.ToMeterItemResponse(line.MeterItem),

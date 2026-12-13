@@ -40,6 +40,10 @@ type GetMeterItemQuery struct {
 	UnitID      int `form:"unit_id" uri:"-" json:"-" validate:"omitempty,min=1"`
 }
 
+type MeterItemIDQuery struct {
+	MeterItemID int `uri:"meter_item_id" validate:"required,min=1"`
+}
+
 // MeterItemResponse 是抄表项响应。
 type MeterItemResponse struct {
 	ID        int     `json:"id"`

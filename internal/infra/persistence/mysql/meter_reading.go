@@ -7,7 +7,9 @@ import (
 
 	"gorm.io/gen"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
+	domainmeteritem "github.com/superwhys/rent-manager/internal/domain/meteritem"
 	domainmeterreading "github.com/superwhys/rent-manager/internal/domain/meterreading"
 	"github.com/superwhys/rent-manager/internal/infra/persistence/models"
 	"github.com/superwhys/rent-manager/internal/infra/persistence/mysql/query"
@@ -57,7 +59,7 @@ func (r *MeterReadingRepository) Get(
 	record, err := r.q.MeterReading.WithContext(ctx).
 		Where(
 			r.q.MeterReading.ID.Eq(id),
-			r.q.MeterReading.DeletedAt.IsNull(),
+			r.q.MeterReading.TenantID.Eq(0), r.q.MeterReading.DeletedAt.IsNull(),
 			gen.Columns{
 				r.q.MeterReading.RoomID,
 			}.In(accountRooms(ctx, r.q, accountID).Select(r.q.Room.ID)),
@@ -85,7 +87,7 @@ func (r *MeterReadingRepository) GetByRoomMeterItemPeriod(
 			r.q.MeterReading.RoomID.Eq(roomID),
 			r.q.MeterReading.MeterItemID.Eq(meterItemID),
 			r.q.MeterReading.PeriodMonth.Eq(periodMonth),
-			r.q.MeterReading.DeletedAt.IsNull(),
+			r.q.MeterReading.TenantID.Eq(0), r.q.MeterReading.DeletedAt.IsNull(),
 			gen.Columns{
 				r.q.MeterReading.RoomID,
 			}.In(accountRooms(ctx, r.q, accountID).Select(r.q.Room.ID)),
@@ -113,7 +115,7 @@ func (r *MeterReadingRepository) GetLatestBeforePeriod(
 			r.q.MeterReading.RoomID.Eq(roomID),
 			r.q.MeterReading.MeterItemID.Eq(meterItemID),
 			r.q.MeterReading.PeriodMonth.Lt(periodMonth),
-			r.q.MeterReading.DeletedAt.IsNull(),
+			r.q.MeterReading.TenantID.Eq(0), r.q.MeterReading.DeletedAt.IsNull(),
 			gen.Columns{
 				r.q.MeterReading.RoomID,
 			}.In(accountRooms(ctx, r.q, accountID).Select(r.q.Room.ID)),
@@ -153,6 +155,7 @@ func (r *MeterReadingRepository) List(
 func (r *MeterReadingRepository) SaveRoomMonth(
 	ctx context.Context,
 	accountID string,
+	unitID int,
 	readings []*domainmeterreading.MeterReading,
 ) ([]*domainmeterreading.MeterReading, error) {
 	if len(readings) == 0 {
@@ -162,7 +165,20 @@ func (r *MeterReadingRepository) SaveRoomMonth(
 	saved := make([]*domainmeterreading.MeterReading, 0, len(readings))
 	err := query.Use(r.q.UnderlyingDB().WithContext(ctx)).
 		Transaction(func(client *query.Query) error {
+			// 同一房间各月份的读数按顺序写入，避免并发补录导致表底错位。
+			roomID := readings[0].RoomID
+			if _, err := accountRooms(ctx, client, accountID).
+				Where(client.Room.ID.Eq(roomID), client.Room.UnitID.Eq(unitID)).
+				Clauses(clause.Locking{Strength: "UPDATE"}).Take(); err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return domainmeterreading.ErrRoomNotFound
+				}
+				return err
+			}
 			for _, reading := range readings {
+				if reading.RoomID != roomID {
+					return domainmeterreading.ErrRoomNotFound
+				}
 				if err := r.ensureMeterReadingRelationsInAccount(
 					ctx,
 					client,
@@ -173,12 +189,17 @@ func (r *MeterReadingRepository) SaveRoomMonth(
 					return err
 				}
 
+				if reading.PreviousReading != nil {
+					if err := syncAdjacentReadings(ctx, client, reading); err != nil {
+						return err
+					}
+				}
 				record, err := client.MeterReading.WithContext(ctx).
 					Where(
 						client.MeterReading.RoomID.Eq(reading.RoomID),
 						client.MeterReading.MeterItemID.Eq(reading.MeterItemID),
 						client.MeterReading.PeriodMonth.Eq(reading.PeriodMonth),
-						client.MeterReading.DeletedAt.IsNull(),
+						client.MeterReading.TenantID.Eq(0), client.MeterReading.DeletedAt.IsNull(),
 						gen.Columns{
 							client.MeterReading.RoomID,
 						}.In(accountRooms(ctx, client, accountID).Select(client.Room.ID)),
@@ -228,6 +249,53 @@ func (r *MeterReadingRepository) SaveRoomMonth(
 	return saved, nil
 }
 
+// 补录或校正差值读数时，只更新下一期的派生值，不改抄表人、录入时间和账单快照。
+func syncAdjacentReadings(
+	ctx context.Context,
+	tx *query.Query,
+	reading *domainmeterreading.MeterReading,
+) error {
+	m := tx.MeterReading
+	base := func() query.IMeterReadingDo {
+		return m.WithContext(ctx).
+			Where(m.RoomID.Eq(reading.RoomID), m.MeterItemID.Eq(reading.MeterItemID), m.TenantID.Eq(0), m.DeletedAt.IsNull())
+	}
+	previous, err := base().Where(m.PeriodMonth.Lt(reading.PeriodMonth)).
+		Order(m.PeriodMonth.Desc()).
+		Take()
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	if previous != nil && previous.CurrentReading != *reading.PreviousReading {
+		return domainmeterreading.ErrBaselineChanged
+	}
+
+	next, err := base().Where(m.PeriodMonth.Gt(reading.PeriodMonth)).
+		Order(m.PeriodMonth.Asc()).
+		Take()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if next.PreviousReading == nil || *next.PreviousReading == reading.CurrentReading {
+		return nil
+	}
+	derived := toDomainMeterReading(next)
+	derived.PreviousReading = &reading.CurrentReading
+	if err := derived.CalculateUsage(domainmeteritem.CalcTypeDifference); err != nil {
+		if errors.Is(err, domainmeterreading.ErrCurrentReadingDecreased) {
+			return domainmeterreading.ErrExceedsNext
+		}
+		return err
+	}
+	_, err = m.WithContext(ctx).Where(m.ID.Eq(next.ID), m.DeletedAt.IsNull()).UpdateSimple(
+		m.PreviousReading.Value(reading.CurrentReading), m.UsageAmount.Value(*derived.UsageAmount),
+	)
+	return err
+}
+
 // Update 更新账号名下指定抄表记录。
 func (r *MeterReadingRepository) Update(
 	ctx context.Context,
@@ -244,7 +312,7 @@ func (r *MeterReadingRepository) Update(
 		return nil, err
 	}
 	m := r.q.MeterReading
-	q := m.WithContext(ctx).Where(m.ID.Eq(reading.ID), m.DeletedAt.IsNull(),
+	q := m.WithContext(ctx).Where(m.ID.Eq(reading.ID), m.TenantID.Eq(0), m.DeletedAt.IsNull(),
 		gen.Columns{m.RoomID}.In(accountRooms(ctx, r.q, accountID).Select(r.q.Room.ID)))
 	if err := r.updateMeterReadingRecord(q, reading); err != nil {
 		return nil, err
@@ -257,7 +325,7 @@ func (r *MeterReadingRepository) Delete(ctx context.Context, accountID string, i
 	result, err := r.q.MeterReading.WithContext(ctx).
 		Where(
 			r.q.MeterReading.ID.Eq(id),
-			r.q.MeterReading.DeletedAt.IsNull(),
+			r.q.MeterReading.TenantID.Eq(0), r.q.MeterReading.DeletedAt.IsNull(),
 			gen.Columns{
 				r.q.MeterReading.RoomID,
 			}.In(accountRooms(ctx, r.q, accountID).Select(r.q.Room.ID)),
@@ -283,7 +351,7 @@ func (r *MeterReadingRepository) queryMeterReadings(
 		rooms = rooms.Where(r.q.Room.UnitID.Eq(params.UnitID))
 	}
 	q := r.q.MeterReading.WithContext(ctx).Where(
-		r.q.MeterReading.DeletedAt.IsNull(),
+		r.q.MeterReading.TenantID.Eq(0), r.q.MeterReading.DeletedAt.IsNull(),
 		gen.Columns{r.q.MeterReading.RoomID}.In(rooms.Select(r.q.Room.ID)),
 	)
 
@@ -386,6 +454,9 @@ func (r *MeterReadingRepository) ensureMeterReadingRelationsInAccount(
 	}
 	if count == 0 {
 		return domainmeterreading.ErrRoomNotFound
+	}
+	if err := rejectLeaseRoom(ctx, client, roomID); err != nil {
+		return err
 	}
 	m := client.MeterItem
 	count, err = m.WithContext(ctx).

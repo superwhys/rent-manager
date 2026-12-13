@@ -11,4 +11,6 @@ var (
 	ErrNotFound           = xerr.New(204006, "抄表项不存在")
 	ErrCodeAlreadyExists  = xerr.New(204007, "抄表项编码已存在")
 	ErrInvalidFixedAmount = xerr.New(204008, "固定金额必须为非负整数分，且不能超过最大安全金额")
+	ErrInUse              = xerr.New(204009, "收费项仍被房源或房间使用，请先解除绑定")
+	ErrSystemItem         = xerr.New(204010, "系统收费项不能删除")
 )

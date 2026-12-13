@@ -64,15 +64,36 @@ func (s *Service) Register(
 	input RegisterRequest,
 	ip string,
 ) (*authkit.LoginResult, error) {
+	return s.verifyAndSetPassword(ctx, input, ip, true)
+}
+
+// ResetPassword 只允许已注册邮箱凭新验证码更换密码，authkit 同时撤销旧会话。
+func (s *Service) ResetPassword(
+	ctx context.Context,
+	input RegisterRequest,
+	ip string,
+) (*authkit.LoginResult, error) {
+	return s.verifyAndSetPassword(ctx, input, ip, false)
+}
+
+func (s *Service) verifyAndSetPassword(
+	ctx context.Context,
+	input RegisterRequest,
+	ip string,
+	register bool,
+) (*authkit.LoginResult, error) {
 	length := utf8.RuneCountInString(input.Password)
 	if !utf8.ValidString(input.Password) || length < 8 || length > 128 || len(ip) > 512 {
 		return nil, authkit.ErrInvalidInput
 	}
 	var outcome authkit.Outcome
 	err := s.store.WithTransaction(ctx, func(repos authkit.Repositories) error {
-		policy := authkit.RegistrationPolicyFunc(
-			func(context.Context, authkit.Registration) error { return nil },
-		)
+		var policy authkit.RegistrationPolicy
+		if register {
+			policy = authkit.RegistrationPolicyFunc(
+				func(context.Context, authkit.Registration) error { return nil },
+			)
+		}
 		tx := s.InTransaction(repos, policy)
 		var err error
 		outcome, err = tx.LoginEmail(
@@ -83,12 +104,16 @@ func (s *Service) Register(
 		if err != nil || outcome.Rejected != nil {
 			return err
 		}
-		if !outcome.Login.Created {
+		if outcome.Login.Created != register {
 			return authkit.ErrConflict
+		}
+		identifier := ""
+		if register {
+			identifier = outcome.Login.Account.Email
 		}
 		if err := tx.SetPassword(ctx, authkit.SetPasswordInput{
 			AccountID:  outcome.Login.Account.ID,
-			Identifier: outcome.Login.Account.Email,
+			Identifier: identifier,
 			Password:   input.Password,
 		}); err != nil {
 			return err
@@ -108,6 +133,6 @@ func (s *Service) Register(
 	if outcome.Rejected != nil {
 		return nil, outcome.Rejected
 	}
-	outcome.Login.Created = true
+	outcome.Login.Created = register
 	return outcome.Login, nil
 }

@@ -59,12 +59,12 @@ func SetupRouter(
 		ginutils.WithGroupHandlers(
 			ginutils.WithPrefix("/units"),
 			ginutils.WithMiddleware(middlewares.TokenVerifyMiddleware(authService)),
+			routers.TenantRouter(adminServices.Tenant),
 			routers.UnitRouter(
 				adminServices.Unit,
 				adminServices.Room,
 				adminServices.RBAC,
-				adminServices.MeterReading,
-				adminServices.RentBill,
+				adminServices.Billing,
 			),
 		),
 
@@ -73,15 +73,19 @@ func SetupRouter(
 			ginutils.WithMiddleware(middlewares.TokenVerifyMiddleware(authService)),
 			routers.RoomRouter(
 				adminServices.Room,
-				adminServices.MeterReading,
-				adminServices.RentBill,
+				adminServices.Billing,
 			),
 		),
 
 		ginutils.WithGroupHandlers(
 			ginutils.WithPrefix("/rent-bills"),
 			ginutils.WithMiddleware(middlewares.TokenVerifyMiddleware(authService)),
-			routers.RentBillRouter(adminServices.RentBill),
+			routers.RentBillRouter(adminServices.Billing),
+		),
+		ginutils.WithGroupHandlers(
+			ginutils.WithPrefix("/payments"),
+			ginutils.WithMiddleware(middlewares.TokenVerifyMiddleware(authService)),
+			routers.PaymentRouter(adminServices.Billing),
 		),
 
 		ginutils.WithGroupHandlers(

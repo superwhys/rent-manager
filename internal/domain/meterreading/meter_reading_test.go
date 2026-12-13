@@ -114,3 +114,34 @@ func TestDifferenceReadingRejectsDecreasedCurrentReading(t *testing.T) {
 		t.Fatalf("error = %v, want ErrCurrentReadingDecreased", err)
 	}
 }
+
+func TestCalculateFeeRejectsOverflow(t *testing.T) {
+	r := &MeterReading{UsageAmount: new(1e200)}
+	if _, err := r.CalculateFee(1e200); err == nil {
+		t.Fatal("overflow accepted")
+	}
+}
+
+func TestMeterFeeRoundsDecimalHalfCentUp(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		start, end, price float64
+		want              int
+	}{
+		{"小数差值", 2.2, 2.3, 105, 11},
+		{"非整数分单价", 0, 1.005, 100, 101},
+		{"略低于半分", 0, 1.004999, 100, 100},
+		{"零用量", 32.1, 32.1, 0.123, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reading := &MeterReading{PreviousReading: &tc.start, CurrentReading: tc.end}
+			if err := reading.CalculateUsage(domainmeteritem.CalcTypeDifference); err != nil {
+				t.Fatal(err)
+			}
+			fee, err := reading.CalculateFee(tc.price)
+			if err != nil || fee != tc.want {
+				t.Fatalf("fee = %d, %v, want %d", fee, err, tc.want)
+			}
+		})
+	}
+}

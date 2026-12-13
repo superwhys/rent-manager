@@ -8,6 +8,15 @@ import (
 )
 
 type Room struct {
+	DepositMonths   *int
+	DepositAmount   *int
+	FutureRent      *int
+	FutureRentDate  string
+	CurrentRent     *int
+	NextRentDate    string
+	NextReadingDate string
+	PaymentMonths   int
+
 	ID           int
 	RoomNo       string
 	Floor        int
@@ -16,6 +25,7 @@ type Room struct {
 	UnitID       int
 	RoomTypeID   int
 	IsActive     bool
+	HasTenant    bool
 	MeterItemIDs []int
 	MeterItems   []*domainmeteritem.MeterItem
 	CreatedAt    time.Time

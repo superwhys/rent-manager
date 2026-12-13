@@ -9,7 +9,9 @@ import (
 
 	"gorm.io/gorm"
 
+	appcore "github.com/superwhys/rent-manager/internal/app"
 	domainroom "github.com/superwhys/rent-manager/internal/domain/room"
+	domainroomtype "github.com/superwhys/rent-manager/internal/domain/roomtype"
 	domainunit "github.com/superwhys/rent-manager/internal/domain/unit"
 	"github.com/superwhys/rent-manager/internal/infra/persistence/models"
 	"github.com/superwhys/rent-manager/internal/infra/persistence/mysql/query"
@@ -88,13 +90,13 @@ func TestRoomRepositoryOwnershipFiltersAndZeroValues(t *testing.T) {
 	if err != nil || len(rooms) != 0 {
 		t.Fatalf("foreign list = %+v, %v", rooms, err)
 	}
-	if _, err := repo.Update(ctx, owner, room); err != nil {
+	if _, err := repo.Update(ctx, owner, room.UnitID, room); err != nil {
 		t.Fatalf("unchanged update: %v", err)
 	}
 	room.Floor = 0
 	room.Price = 0
 	room.MeterItemIDs = []int{power.ID}
-	room, err = repo.Update(ctx, owner, room)
+	room, err = repo.Update(ctx, owner, room.UnitID, room)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +120,15 @@ func TestRoomRepositoryOwnershipFiltersAndZeroValues(t *testing.T) {
 			if _, err := repo.Create(ctx, owner, &invalid); !errors.Is(err, test.want) {
 				t.Fatalf("Create error = %v, want %v", err, test.want)
 			}
-			if _, err := repo.Update(ctx, owner, &invalid); !errors.Is(err, test.want) {
+			if _, err := repo.Update(
+				ctx,
+				owner,
+				room.UnitID,
+				&invalid,
+			); !errors.Is(
+				err,
+				test.want,
+			) {
 				t.Fatalf("Update error = %v, want %v", err, test.want)
 			}
 		})
@@ -127,10 +137,26 @@ func TestRoomRepositoryOwnershipFiltersAndZeroValues(t *testing.T) {
 	foreignUpdate.UnitID = otherUnit.ID
 	foreignUpdate.RoomTypeID = otherRoomType.ID
 	foreignUpdate.MeterItemIDs = nil
-	if _, err := repo.Update(ctx, other, &foreignUpdate); !errors.Is(err, domainroom.ErrNotFound) {
+	if _, err := repo.Update(
+		ctx,
+		other,
+		room.UnitID,
+		&foreignUpdate,
+	); !errors.Is(
+		err,
+		domainroom.ErrNotFound,
+	) {
 		t.Fatalf("foreign Update error = %v", err)
 	}
-	if err := repo.Delete(ctx, other, room.ID); !errors.Is(err, domainroom.ErrNotFound) {
+	if err := repo.Delete(
+		ctx,
+		other,
+		room.UnitID,
+		room.ID,
+	); !errors.Is(
+		err,
+		domainroom.ErrNotFound,
+	) {
 		t.Fatalf("foreign Delete error = %v", err)
 	}
 	if err := NewUnitRepository(
@@ -142,11 +168,11 @@ func TestRoomRepositoryOwnershipFiltersAndZeroValues(t *testing.T) {
 		t.Fatalf("occupied unit Delete error = %v", err)
 	}
 	room.MeterItemIDs = nil
-	room, err = repo.Update(ctx, owner, room)
+	room, err = repo.Update(ctx, owner, room.UnitID, room)
 	if err != nil || len(room.MeterItemIDs) != 0 {
 		t.Fatalf("clear meter items = %+v, %v", room, err)
 	}
-	if err := repo.Delete(ctx, owner, room.ID); err != nil {
+	if err := repo.Delete(ctx, owner, room.UnitID, room.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repo.GetByID(ctx, room.ID); !errors.Is(err, domainroom.ErrNotFound) {
@@ -204,7 +230,7 @@ func TestRoomRepositoryMeterItemTransactionRollback(t *testing.T) {
 
 	room.RoomNo = "after"
 	room.MeterItemIDs = []int{power.ID}
-	if _, err := repo.Update(ctx, owner, room); !errors.Is(err, writeErr) {
+	if _, err := repo.Update(ctx, owner, room.UnitID, room); !errors.Is(err, writeErr) {
 		t.Fatalf("Update error = %v", err)
 	}
 	stored, err := repo.Get(ctx, owner, room.ID)
@@ -220,5 +246,60 @@ func TestRoomRepositoryMeterItemTransactionRollback(t *testing.T) {
 	count, err := q.Room.WithContext(ctx).Count()
 	if err != nil || count != 1 {
 		t.Fatalf("failed create was not rolled back: count=%d, err=%v", count, err)
+	}
+}
+
+func TestRoomNumberAndHistoryProtection(t *testing.T) {
+	db, ctx, _, _, cmd := tenantFixture(t)
+	repo := NewRoomRepository(db)
+	owner, _ := appcore.AccountIDFromContext(ctx)
+	room, err := repo.Get(ctx, owner, cmd.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Create(ctx, owner, room); err == nil {
+		t.Error("同一楼栋出现重复房号")
+	}
+	room.RoomNo = "102"
+	second, err := repo.Create(ctx, owner, room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second.RoomNo = "101"
+	if _, err := repo.Update(ctx, owner, second.UnitID, second); err == nil {
+		t.Error("不能改为已使用房号")
+	}
+	if err := db.Create(
+		&models.RentBill{RoomID: room.ID, PeriodMonth: "2026-12", Status: "UNPAID"},
+	).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Delete(ctx, owner, room.UnitID, room.ID); err == nil {
+		t.Fatal("有历史账单的房间被删除")
+	}
+}
+
+func TestDeleteChecksOwnerBeforeReportingRelatedRooms(t *testing.T) {
+	db, ctx, other, _, cmd := tenantFixture(t)
+	owner, _ := appcore.AccountIDFromContext(ctx)
+	room, err := NewRoomRepository(db).Get(ctx, owner, cmd.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := NewUnitRepository(
+		db,
+	).Delete(ctx, other, cmd.UnitID); !errors.Is(
+		err,
+		domainunit.ErrNotFound,
+	) {
+		t.Errorf("foreign unit: %v", err)
+	}
+	if err := NewRoomTypeRepository(
+		db,
+	).Delete(ctx, other, room.RoomTypeID); !errors.Is(
+		err,
+		domainroomtype.ErrNotFound,
+	) {
+		t.Errorf("foreign room type: %v", err)
 	}
 }

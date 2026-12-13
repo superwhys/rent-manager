@@ -23,13 +23,73 @@ func TestListUnitsCurrentMonthReceivedAmount(t *testing.T) {
 		{ID: 4, AccountID: testAccountID10},
 	}
 	billRepo := &unitListRentBillRepo{records: []unitListRentBillRecord{
-		{accountID: testAccountID10, unitID: 1, bill: &domainrentbill.RentBill{PeriodMonth: "2026-06", Status: domainrentbill.StatusPaid, TotalAmount: 12001, PaidAt: &laterPayment}},
-		{accountID: testAccountID10, unitID: 1, bill: &domainrentbill.RentBill{PeriodMonth: "2026-06", Status: domainrentbill.StatusPaid, TotalAmount: 99}},
-		{accountID: testAccountID10, unitID: 1, bill: &domainrentbill.RentBill{PeriodMonth: "2026-06", Status: domainrentbill.StatusUnpaid, TotalAmount: 99999}},
-		{accountID: testAccountID10, unitID: 1, bill: &domainrentbill.RentBill{PeriodMonth: "2026-06", Status: domainrentbill.StatusCancelled, TotalAmount: 88888}},
-		{accountID: testAccountID10, unitID: 1, bill: &domainrentbill.RentBill{PeriodMonth: "2026-05", Status: domainrentbill.StatusPaid, TotalAmount: 77777, PaidAt: &now}},
-		{accountID: testAccountID10, unitID: 2, bill: &domainrentbill.RentBill{PeriodMonth: "2026-06", Status: domainrentbill.StatusPaid, TotalAmount: 23456}},
-		{accountID: otherOwner, unitID: 3, bill: &domainrentbill.RentBill{PeriodMonth: "2026-06", Status: domainrentbill.StatusPaid, TotalAmount: 34567}},
+		{
+			accountID: testAccountID10,
+			unitID:    1,
+			bill: &domainrentbill.RentBill{
+				PeriodMonth: "2026-06",
+				Status:      domainrentbill.StatusPaid,
+				TotalAmount: 12001,
+				PaidAt:      &laterPayment,
+			},
+		},
+		{
+			accountID: testAccountID10,
+			unitID:    1,
+			bill: &domainrentbill.RentBill{
+				PeriodMonth: "2026-06",
+				Status:      domainrentbill.StatusPaid,
+				TotalAmount: 99,
+			},
+		},
+		{
+			accountID: testAccountID10,
+			unitID:    1,
+			bill: &domainrentbill.RentBill{
+				PeriodMonth: "2026-06",
+				Status:      domainrentbill.StatusUnpaid,
+				TotalAmount: 99999,
+			},
+		},
+		{
+			accountID: testAccountID10,
+			unitID:    1,
+			bill: &domainrentbill.RentBill{
+				PeriodMonth: "2026-06",
+				Status:      domainrentbill.StatusCancelled,
+				TotalAmount: 88888,
+			},
+		},
+		{
+			accountID: testAccountID10,
+			unitID:    1,
+			bill: &domainrentbill.RentBill{
+				PeriodMonth: "2026-05",
+				Status:      domainrentbill.StatusPaid,
+				TotalAmount: 77777,
+				PaidAt:      &now,
+			},
+		},
+		{
+			accountID: testAccountID10,
+			unitID:    2,
+			bill: &domainrentbill.RentBill{
+				PeriodMonth: "2026-06",
+				Status:      domainrentbill.StatusPaid,
+				TotalAmount: 23456,
+				PaidAt:      &now,
+			},
+		},
+		{
+			accountID: otherOwner,
+			unitID:    3,
+			bill: &domainrentbill.RentBill{
+				PeriodMonth: "2026-06",
+				Status:      domainrentbill.StatusPaid,
+				TotalAmount: 34567,
+				PaidAt:      &now,
+			},
+		},
 	}}
 	clockCalls := 0
 	service := &Service{
@@ -50,22 +110,44 @@ func TestListUnitsCurrentMonthReceivedAmount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantAmounts := []int{12100, 23456, 34567, 0}
+	wantAmounts := []int{77777, 23456, 34567, 0}
 	if len(summaries) != len(wantAmounts) || len(billRepo.calls) != len(wantAmounts) {
-		t.Fatalf("summaries=%d, bill calls=%d; want %d each", len(summaries), len(billRepo.calls), len(wantAmounts))
+		t.Fatalf(
+			"summaries=%d, bill calls=%d; want %d each",
+			len(summaries),
+			len(billRepo.calls),
+			len(wantAmounts),
+		)
 	}
 	for i, summary := range summaries {
 		if summary.CurrentMonthReceivedAmount != wantAmounts[i] {
-			t.Errorf("unit %d received=%d, want %d", summary.Unit.ID, summary.CurrentMonthReceivedAmount, wantAmounts[i])
+			t.Errorf(
+				"unit %d received=%d, want %d",
+				summary.Unit.ID,
+				summary.CurrentMonthReceivedAmount,
+				wantAmounts[i],
+			)
 		}
 		response := ToUnitSummaryResponse(summary)
-		if response.CurrentMonthReceivedAmount == nil || *response.CurrentMonthReceivedAmount != wantAmounts[i] {
-			t.Errorf("unit %d response received=%v, want %d", summary.Unit.ID, response.CurrentMonthReceivedAmount, wantAmounts[i])
+		if response.CurrentMonthReceivedAmount == nil ||
+			*response.CurrentMonthReceivedAmount != wantAmounts[i] {
+			t.Errorf(
+				"unit %d response received=%v, want %d",
+				summary.Unit.ID,
+				response.CurrentMonthReceivedAmount,
+				wantAmounts[i],
+			)
 		}
 		call := billRepo.calls[i]
-		wantQuery := domainrentbill.ListQuery{UnitID: units[i].ID, PeriodMonth: "2026-06", Status: domainrentbill.StatusPaid}
+		wantQuery := domainrentbill.ListQuery{UnitID: units[i].ID, PeriodMonth: "2026-06"}
 		if call.accountID != units[i].AccountID || call.query != wantQuery || call.ctx != ctx {
-			t.Errorf("unit %d bill query=%+v, want owner=%s, query=%+v, original context", units[i].ID, call, units[i].AccountID, wantQuery)
+			t.Errorf(
+				"unit %d bill query=%+v, want owner=%s, query=%+v, original context",
+				units[i].ID,
+				call,
+				units[i].AccountID,
+				wantQuery,
+			)
 		}
 	}
 	if clockCalls != 1 {
@@ -79,16 +161,34 @@ func TestListUnitsCurrentMonthUsesShanghaiTime(t *testing.T) {
 		now  time.Time
 		want string
 	}{
-		{name: "before month boundary", now: time.Date(2026, 5, 31, 15, 59, 59, 0, time.UTC), want: "2026-05"},
-		{name: "at month boundary", now: time.Date(2026, 5, 31, 16, 0, 0, 0, time.UTC), want: "2026-06"},
-		{name: "before year boundary", now: time.Date(2026, 12, 31, 15, 59, 59, 0, time.UTC), want: "2026-12"},
-		{name: "at year boundary", now: time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC), want: "2027-01"},
+		{
+			name: "before month boundary",
+			now:  time.Date(2026, 5, 31, 15, 59, 59, 0, time.UTC),
+			want: "2026-05",
+		},
+		{
+			name: "at month boundary",
+			now:  time.Date(2026, 5, 31, 16, 0, 0, 0, time.UTC),
+			want: "2026-06",
+		},
+		{
+			name: "before year boundary",
+			now:  time.Date(2026, 12, 31, 15, 59, 59, 0, time.UTC),
+			want: "2026-12",
+		},
+		{
+			name: "at year boundary",
+			now:  time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC),
+			want: "2027-01",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			billRepo := &unitListRentBillRepo{}
 			service := &Service{
-				repo:         &unitListRepo{units: []*domainunit.Unit{{ID: 1, AccountID: testAccountID10}}},
+				repo: &unitListRepo{
+					units: []*domainunit.Unit{{ID: 1, AccountID: testAccountID10}},
+				},
 				roomRepo:     &unitListRoomRepo{},
 				rentBillRepo: billRepo,
 				now:          func() time.Time { return tt.now },
@@ -147,16 +247,26 @@ type unitListRentBillRepo struct {
 	err     error
 }
 
-func (r *unitListRentBillRepo) List(ctx context.Context, accountID string, query domainrentbill.ListQuery) ([]*domainrentbill.RentBill, error) {
-	r.calls = append(r.calls, unitListRentBillCall{ctx: ctx, accountID: accountID, query: query})
-	if r.err != nil {
-		return nil, r.err
-	}
-	var bills []*domainrentbill.RentBill
-	for _, record := range r.records {
-		if record.accountID == accountID && record.unitID == query.UnitID && record.bill.PeriodMonth == query.PeriodMonth && record.bill.Status == query.Status {
-			bills = append(bills, record.bill)
+func (r *unitListRentBillRepo) MonthlyCash(
+	ctx context.Context,
+	owner string,
+	unitID int,
+	month string,
+) (int, error) {
+	r.calls = append(
+		r.calls,
+		unitListRentBillCall{
+			ctx:       ctx,
+			accountID: owner,
+			query:     domainrentbill.ListQuery{UnitID: unitID, PeriodMonth: month},
+		},
+	)
+	total := 0
+	for _, r := range r.records {
+		if r.accountID == owner && r.unitID == unitID && r.bill.PaidAt != nil &&
+			r.bill.PaidAt.In(unitLocation).Format("2006-01") == month {
+			total += r.bill.TotalAmount
 		}
 	}
-	return bills, nil
+	return total, r.err
 }

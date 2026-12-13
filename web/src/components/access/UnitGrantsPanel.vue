@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import AppDialog from '@/components/common/AppDialog.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
 import AsyncState from '@/components/common/AsyncState.vue'
-import type { Role, UnitGrant } from '@/types/access'
+import type { Role, UnitGrant, PermissionGroup } from '@/types/access'
 import type { Unit } from '@/types/units'
-import { isAccountId } from '@/utils/accessValidation'
+import { isAccountId, rolePermissions } from '@/utils/accessValidation'
 
 const props = defineProps<{
+  assignRole?: Role
+  ownerId?: string
+  groups: PermissionGroup[]
   units: Unit[]
   unitId?: number
   grants: UnitGrant[]
@@ -22,7 +27,8 @@ const emit = defineEmits<{
   selectUnit: [id: number | undefined]
   filter: [accountId: string, status: string]
   page: [offset: number]
-  grant: [accountId: string, roleIds: number[]]
+  assigned: []
+  grant: [unitId: number, accountId: string, roleIds: number[]]
   revoke: [grant: UnitGrant]
   retry: []
   clearError: []
@@ -32,10 +38,18 @@ const accountId = ref('')
 const roleIds = ref<number[]>([])
 const filters = reactive({ accountId: '', status: 'active' })
 const filterError = ref('')
-const selectedUnit = computed(() =>
-  props.units.find((unit) => unit.id === props.unitId),
+const selectedUnit = computed(() => props.units.find((unit) => unit.id === props.unitId))
+const ownerUnits = computed(() => props.units.filter((unit) => unit.is_owner))
+const targetUnit = ref<number>()
+const validAccount = computed(
+  () => isAccountId(accountId.value.trim()) && accountId.value.trim() !== props.ownerId,
 )
-const validAccount = computed(() => isAccountId(accountId.value.trim()))
+const preview = computed(() =>
+  rolePermissions(
+    props.roles.filter((role) => roleIds.value.includes(role.id)),
+    props.groups,
+  ),
+)
 const activeRoles = computed(() => props.roles.filter((role) => role.is_active))
 
 function filter() {
@@ -47,26 +61,31 @@ function filter() {
   filterError.value = ''
   emit('filter', id, filters.status)
 }
-function openGrant() {
+function openGrant(role?: Role) {
+  targetUnit.value = selectedUnit.value?.is_owner ? props.unitId : ownerUnits.value[0]?.id
   emit('clearError')
   accountId.value = ''
-  roleIds.value = []
+  roleIds.value = role ? [role.id] : []
   showGrant.value = true
 }
 function grant() {
-  if (
-    !validAccount.value ||
-    !roleIds.value.length ||
-    props.busy ||
-    !selectedUnit.value?.is_owner
-  )
-    return
-  emit('grant', accountId.value.trim(), [...roleIds.value])
+  if (!validAccount.value || !roleIds.value.length || props.busy || !targetUnit.value) return
+  emit('grant', targetUnit.value, accountId.value.trim(), [...roleIds.value])
 }
+watch(
+  () => props.assignRole,
+  (role) => {
+    if (!role) return
+    openGrant(role)
+    emit('assigned')
+  },
+)
 watch(
   () => props.savedVersion,
   () => {
     showGrant.value = false
+    filters.accountId = ''
+    filters.status = 'active'
   },
 )
 watch(
@@ -84,42 +103,33 @@ watch(
   <section class="panel grants-panel">
     <div class="toolbar grants-heading">
       <div>
-        <h2>单元协作</h2>
-        <p class="muted">为已注册的账号授予角色，按单元管理访问范围。</p>
+        <h2>房源授权</h2>
+        <p class="muted">同一个人在不同房源可以有不同角色，撤销一个角色不会移除其他角色。</p>
       </div>
       <button
         class="btn btn-primary"
-        :disabled="busy || !selectedUnit?.is_owner"
-        @click="openGrant"
+        :disabled="busy || !ownerUnits.length"
+        @click="openGrant()"
       >
-        添加授权
+        <AppIcon name="plus" :size="18" />添加授权
       </button>
     </div>
     <form class="grant-filters" @submit.prevent="filter">
       <label class="field">
-        <span>管理单元</span>
+        <span>管理房源</span>
         <el-select
           :model-value="unitId"
           size="large"
-          placeholder="选择一个单元"
+          placeholder="选择一个房源"
           :disabled="busy"
           @update:model-value="(value) => emit('selectUnit', value)"
         >
-          <el-option
-            v-for="unit in units"
-            :key="unit.id"
-            :value="unit.id"
-            :label="unit.name"
-          />
+          <el-option v-for="unit in units" :key="unit.id" :value="unit.id" :label="unit.name" />
         </el-select>
       </label>
       <label class="field account-filter">
         <span>账号 ID</span>
-        <input
-          v-model="filters.accountId"
-          placeholder="全部协作者"
-          :disabled="busy"
-        />
+        <input v-model="filters.accountId" placeholder="全部协作者" :disabled="busy" />
       </label>
       <label class="field">
         <span>授权状态</span>
@@ -144,18 +154,18 @@ watch(
     </form>
     <p v-if="filterError" class="form-error" role="alert">{{ filterError }}</p>
     <div v-if="selectedUnit && !selectedUnit.is_owner" class="ownership-note">
-      仅单元所有者可以查看和管理协作授权。
+      仅房源所有者可以查看和管理协作授权。
     </div>
     <AsyncState
       v-else
       :loading="loading"
       :error="error"
       :empty="!grants.length"
-      :empty-title="unitId ? '暂无协作授权' : '先选择一个单元'"
+      :empty-title="unitId ? '暂无协作授权' : '先选择一个房源'"
       :empty-description="
         unitId
-          ? '你拥有自己的单元；需要协作时，再为其他账号添加授权。'
-          : '创建单元后，就可以在这里管理协作权限。'
+          ? '你拥有自己的房源；需要协作时，再为其他账号添加授权。'
+          : '创建房源后，就可以在这里管理协作权限。'
       "
       @retry="emit('retry')"
     >
@@ -164,9 +174,16 @@ watch(
           <div class="grant-info">
             <h3>{{ item.role?.name ?? `角色 #${item.role_id}` }}</h3>
             <code>{{ item.account_id }}</code>
+            <p v-if="item.role && item.status === 'active'" class="hint">
+              {{ rolePermissions([item.role], groups).join('、') || '当前没有生效的业务权限' }}
+            </p>
           </div>
           <span class="badge">{{
-            item.status === 'active' ? '有效授权' : '已停用'
+            item.status === 'active'
+              ? item.role?.is_active
+                ? '有效授权'
+                : '角色停用'
+              : '已撤销'
           }}</span>
           <button
             class="btn btn-danger"
@@ -200,7 +217,7 @@ watch(
     </p>
   </section>
 
-  <el-dialog
+  <AppDialog
     v-model="showGrant"
     title="添加协作授权"
     width="540px"
@@ -209,39 +226,47 @@ watch(
     :close-on-press-escape="!busy"
   >
     <form class="grant-form" @submit.prevent="grant">
-      <p class="muted">授权单元：{{ selectedUnit?.name }}</p>
+      <div class="field">
+        <span>授权房源</span>
+        <el-select v-model="targetUnit" aria-label="授权房源" :disabled="busy">
+          <el-option
+            v-for="unit in ownerUnits"
+            :key="unit.id"
+            :value="unit.id"
+            :label="unit.name"
+          />
+        </el-select>
+      </div>
       <label class="field">
         <span>协作者账号 ID</span>
         <input
           v-model="accountId"
           required
-          maxlength="64"
-          placeholder="请输入完整账号 ID"
+          autocomplete="off"
+          placeholder="粘贴协作者的账号 ID"
           :disabled="busy"
         />
-        <small :class="accountId && !validAccount ? 'form-error' : 'muted'"
-          >由协作者提供其 64 位小写十六进制账号 ID。</small
-        >
+        <small :class="accountId && !validAccount ? 'form-error' : 'muted'">{{
+          accountId.trim() === ownerId
+            ? '无法给自己授权。'
+            : '请协作者在「账号设置」复制 64 位账号 ID。'
+        }}</small>
       </label>
-      <label class="field">
+      <div class="field">
         <span>授予角色</span>
-        <el-select
-          v-model="roleIds"
-          multiple
-          placeholder="选择角色"
-          :disabled="busy"
-        >
-          <el-option
-            v-for="role in activeRoles"
-            :key="role.id"
-            :value="role.id"
-            :label="role.name"
-          />
-        </el-select>
-      </label>
-      <p v-if="!activeRoles.length" class="muted">
-        请先在“我的角色”中新建并启用角色。
-      </p>
+        <div class="role-options">
+          <label v-for="role in activeRoles" :key="role.id">
+            <input v-model="roleIds" type="checkbox" :value="role.id" :disabled="busy" />{{
+              role.name
+            }}
+          </label>
+        </div>
+      </div>
+      <div v-if="roleIds.length" class="preview">
+        <strong>本次授予 {{ preview.length }} 项权限</strong>
+        <p class="hint">{{ preview.join('、') || '仅能看到房源名称' }}</p>
+      </div>
+      <p v-if="!activeRoles.length" class="muted">请先在“我的角色”中新建并启用角色。</p>
       <p v-if="actionError" class="form-error" role="alert">
         {{ actionError }}
       </p>
@@ -257,94 +282,104 @@ watch(
         <button
           type="submit"
           class="btn btn-primary"
-          :disabled="busy || !validAccount || !roleIds.length"
+          :disabled="busy || !validAccount || !targetUnit || !roleIds.length"
         >
           {{ busy ? '正在授权…' : '确认授权' }}
         </button>
       </div>
     </form>
-  </el-dialog>
+  </AppDialog>
 </template>
 
 <style scoped>
-.toolbar {
+.grants-heading {
   justify-content: space-between;
 }
-.grants-panel {
-  padding: 1.5rem;
-}
-.grants-heading h2 {
-  margin: 0 0 0.35rem;
-}
 .grants-heading p {
-  margin: 0;
+  font-size: 0.88rem;
+  margin-top: 0.4rem;
 }
 .grant-filters {
   display: flex;
   align-items: flex-end;
-  gap: 1rem;
+  gap: 0.75rem;
   flex-wrap: wrap;
-  margin: 1.5rem 0;
+  margin: 1.4rem 0;
 }
 .grant-filters .field {
   flex: 1 1 10rem;
 }
 .grant-filters .account-filter {
-  flex: 2 1 16rem;
+  flex: 1.5 1 15rem;
 }
 .grant-row {
   display: flex;
   align-items: center;
   gap: 1rem;
-  padding: 1.1rem 0;
-  border-top: 1px solid var(--border, #e8e9ed);
+  padding: 1.2rem 0;
+  border-top: 1px solid var(--border);
 }
 .grant-info {
   flex: 1;
   min-width: 0;
-}
-.grant-info h3 {
-  margin: 0 0 0.4rem;
-  font-size: 0.95rem;
+  overflow-wrap: anywhere;
 }
 .grant-info code {
-  font-size: 0.75rem;
-  overflow-wrap: anywhere;
-  color: var(--text-secondary, #68717d);
+  display: block;
+  word-break: break-all;
+  font-size: 0.79rem;
+  color: var(--text-secondary);
+  margin: 0.38rem 0;
+  user-select: all;
 }
 .grant-form {
   display: grid;
   gap: 1.1rem;
 }
-.dialog-actions,
-.pagination {
+.ownership-note,
+.preview {
+  padding: 1rem;
+  border-radius: 0.9rem;
+  background: var(--accent-soft);
+}
+.preview p {
+  margin-top: 0.3rem;
+}
+.role-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+.role-options label {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 0.75rem;
-  flex-wrap: wrap;
+  gap: 0.45rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  background: var(--surface-secondary);
+  border-radius: 0.8rem;
+  padding: 0.65rem;
+}
+.role-options input {
+  flex-shrink: 0;
 }
 .pagination {
-  margin-top: 1.25rem;
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
 }
-.form-error {
-  color: var(--danger);
-  font-size: 0.875rem;
-}
-.ownership-note {
-  padding: 3rem 1rem;
-  color: var(--text-secondary, #68717d);
-  text-align: center;
-}
-@media (max-width: 640px) {
-  .grants-panel {
-    padding: 1rem;
-  }
+@media (max-width: 680px) {
   .grant-row {
     flex-wrap: wrap;
+    justify-content: space-between;
   }
   .grant-info {
-    flex-basis: 100%;
+    flex: 1 1 100%;
+  }
+  .grant-filters .field {
+    flex: 1 1 12rem;
   }
 }
 </style>

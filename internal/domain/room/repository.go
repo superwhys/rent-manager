@@ -8,6 +8,6 @@ type Repository interface {
 	GetByID(ctx context.Context, id int) (*Room, error)
 	List(ctx context.Context, accountID string, query ListQuery) ([]*Room, error)
 	Count(ctx context.Context, accountID string, query ListQuery) (int, error)
-	Update(ctx context.Context, accountID string, room *Room) (*Room, error)
-	Delete(ctx context.Context, accountID string, id int) error
+	Update(ctx context.Context, accountID string, originalUnitID int, room *Room) (*Room, error)
+	Delete(ctx context.Context, accountID string, unitID, id int) error
 }

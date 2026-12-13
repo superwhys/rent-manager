@@ -60,8 +60,12 @@ func TestSaveRoomMonthReadingsRejectsFixedItemsWithoutSavingBatch(t *testing.T) 
 	}
 	ctx := appcore.SetAccountIDToContext(context.Background(), testAccountID20)
 	_, err := service.SaveRoomMonthReadings(ctx, &SaveRoomMonthCommand{
-		RoomID: 11, PeriodMonth: "2026-10",
-		Readings: []MeterReadingInput{{MeterItemID: 1, CurrentReading: 5}, {MeterItemID: 2, CurrentReading: 1}},
+		RoomID:      11,
+		PeriodMonth: "2026-10",
+		Readings: []MeterReadingInput{
+			{MeterItemID: 1, CurrentReading: new(5.0)},
+			{MeterItemID: 2, CurrentReading: new(1.0)},
+		},
 	})
 	if !errors.Is(err, domainmeterreading.ErrFixedItemNoReading) {
 		t.Fatalf("error = %v, want ErrFixedItemNoReading", err)

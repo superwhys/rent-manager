@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gen"
@@ -52,6 +53,7 @@ func (r *RentBillRepository) Get(
 	id int,
 ) (*domainrentbill.RentBill, error) {
 	record, err := r.q.RentBill.WithContext(ctx).
+		Preload(r.q.RentBill.Items).
 		Where(
 			r.q.RentBill.ID.Eq(id),
 			r.q.RentBill.DeletedAt.IsNull(),
@@ -96,6 +98,7 @@ func (r *RentBillRepository) GetByRoomPeriod(
 	record, err := r.q.RentBill.WithContext(ctx).
 		Where(
 			r.q.RentBill.RoomID.Eq(roomID),
+			r.q.RentBill.TenantID.Eq(0),
 			r.q.RentBill.PeriodMonth.Eq(periodMonth),
 			r.q.RentBill.DeletedAt.IsNull(),
 			gen.Columns{
@@ -119,13 +122,21 @@ func (r *RentBillRepository) List(
 	query domainrentbill.ListQuery,
 ) ([]*domainrentbill.RentBill, error) {
 	q := r.queryRentBills(ctx, accountID, query)
+	if query.SummaryOnly {
+		q = q.Omit(
+			r.q.RentBill.MeterReadingsJSON,
+			r.q.RentBill.FixedItemsJSON,
+			r.q.RentBill.FollowUpsJSON,
+		)
+	}
 	if query.Limit > 0 {
 		q = q.Limit(query.Limit)
 	}
 	if query.Offset > 0 {
 		q = q.Offset(query.Offset)
 	}
-	records, err := q.Order(r.q.RentBill.PeriodMonth.Desc(), r.q.RentBill.ID.Desc()).Find()
+	records, err := q.Order(r.q.RentBill.ScheduledDate.Desc(), r.q.RentBill.PeriodMonth.Desc(), r.q.RentBill.ID.Desc()).
+		Find()
 	if err != nil {
 		return nil, err
 	}
@@ -136,16 +147,18 @@ func (r *RentBillRepository) List(
 func (r *RentBillRepository) SaveGeneratedBills(
 	ctx context.Context,
 	accountID string,
+	unitID int,
 	bills []*domainrentbill.RentBill,
 ) (*domainrentbill.SaveGeneratedBillsResult, error) {
 	if len(bills) == 0 {
 		return nil, domainrentbill.ErrBillsRequired
 	}
-	for _, bill := range bills {
-		if err := r.ensureRentBillRoomInAccount(ctx, accountID, bill.RoomID); err != nil {
-			return nil, err
-		}
+	roomIDs := make([]int, len(bills))
+	for i, bill := range bills {
+		roomIDs[i] = bill.RoomID
 	}
+	slices.Sort(roomIDs)
+	roomIDs = slices.Compact(roomIDs)
 
 	result := &domainrentbill.SaveGeneratedBillsResult{
 		Saved:   make([]*domainrentbill.RentBill, 0, len(bills)),
@@ -153,16 +166,31 @@ func (r *RentBillRepository) SaveGeneratedBills(
 	}
 	err := query.Use(r.q.UnderlyingDB().WithContext(ctx)).
 		Transaction(func(client *query.Query) error {
+			// 与移动和删除房间使用相同的行锁，整批账单只写入已授权的房源。
+			room := client.Room
+			locked, err := accountRooms(ctx, client, accountID).Select(room.ID).
+				Where(room.UnitID.Eq(unitID), room.ID.In(roomIDs...)).
+				Order(room.ID.Asc()).Clauses(clause.Locking{Strength: "UPDATE"}).Find()
+			if err != nil {
+				return err
+			}
+			if len(locked) != len(roomIDs) {
+				return domainrentbill.ErrRoomNotFound
+			}
+			if err := rejectLeaseRoom(ctx, client, roomIDs...); err != nil {
+				return err
+			}
 			for _, bill := range bills {
+				if bill.TenantID != 0 {
+					return domainrentbill.ErrBillChanged
+				}
 				record, err := client.RentBill.WithContext(ctx).
 					Clauses(clause.Locking{Strength: "UPDATE"}).
 					Where(
 						client.RentBill.RoomID.Eq(bill.RoomID),
+						client.RentBill.TenantID.Eq(0),
 						client.RentBill.PeriodMonth.Eq(bill.PeriodMonth),
 						client.RentBill.DeletedAt.IsNull(),
-						gen.Columns{
-							client.RentBill.RoomID,
-						}.In(accountRooms(ctx, client, accountID).Select(client.Room.ID)),
 					).
 					Take()
 				if err != nil {
@@ -224,6 +252,40 @@ func (r *RentBillRepository) SaveGeneratedBills(
 	return result, nil
 }
 
+// SetStatus 只结算仍为待收且金额未变的账单，保留并发重新生成的费用及快照。
+func (r *RentBillRepository) SetStatus(
+	ctx context.Context,
+	accountID string,
+	bill *domainrentbill.RentBill,
+) (*domainrentbill.RentBill, error) {
+	if bill.Status != domainrentbill.StatusPaid && bill.Status != domainrentbill.StatusCancelled {
+		return nil, domainrentbill.ErrInvalidStatus
+	}
+	m := r.q.RentBill
+	target := m.WithContext(ctx).
+		Where(m.ID.Eq(bill.ID), m.TenantID.Eq(0), m.RoomID.Eq(bill.RoomID), m.DeletedAt.IsNull(),
+			m.Status.Eq(domainrentbill.StatusUnpaid), m.TotalAmount.Eq(bill.TotalAmount),
+			gen.Columns{m.RoomID}.In(accountRooms(ctx, r.q, accountID).Select(r.q.Room.ID)))
+	var result gen.ResultInfo
+	var err error
+	if bill.Status == domainrentbill.StatusPaid {
+		if bill.PaidAt == nil {
+			return nil, domainrentbill.ErrPaidAtRequired
+		}
+		result, err = target.UpdateSimple(m.Status.Value(bill.Status), m.PaidAt.Value(*bill.PaidAt))
+	} else {
+		result, err = target.Select(m.Status, m.Remark).
+			Updates(&models.RentBill{Status: bill.Status, Remark: bill.Remark})
+	}
+	if err != nil {
+		return nil, err
+	}
+	if result.RowsAffected != 1 {
+		return nil, domainrentbill.ErrBillChanged
+	}
+	return r.Get(ctx, accountID, bill.ID)
+}
+
 // Update 更新账号名下指定租金账单。
 func (r *RentBillRepository) Update(
 	ctx context.Context,
@@ -234,7 +296,7 @@ func (r *RentBillRepository) Update(
 		return nil, err
 	}
 	m := r.q.RentBill
-	q := m.WithContext(ctx).Where(m.ID.Eq(bill.ID), m.DeletedAt.IsNull(),
+	q := m.WithContext(ctx).Where(m.ID.Eq(bill.ID), m.TenantID.Eq(0), m.DeletedAt.IsNull(),
 		gen.Columns{m.RoomID}.In(accountRooms(ctx, r.q, accountID).Select(r.q.Room.ID)))
 	if err := r.updateRentBillRecord(q, bill); err != nil {
 		return nil, err
@@ -246,6 +308,7 @@ func (r *RentBillRepository) Update(
 func (r *RentBillRepository) Delete(ctx context.Context, accountID string, id int) error {
 	result, err := r.q.RentBill.WithContext(ctx).
 		Where(
+			r.q.RentBill.TenantID.Eq(0),
 			r.q.RentBill.ID.Eq(id),
 			r.q.RentBill.DeletedAt.IsNull(),
 			gen.Columns{
@@ -267,6 +330,9 @@ func (r *RentBillRepository) createRentBillRecord(
 	client *query.Query,
 	bill *domainrentbill.RentBill,
 ) (*models.RentBill, error) {
+	if bill.TenantID != 0 {
+		return nil, domainrentbill.ErrBillChanged
+	}
 	record, err := toModelRentBill(bill)
 	if err != nil {
 		return nil, err
@@ -336,7 +402,27 @@ func toModelRentBill(bill *domainrentbill.RentBill) (*models.RentBill, error) {
 		encoded := string(data)
 		fixedItemsJSON = &encoded
 	}
+	var history *string
+	if len(bill.FollowUps) > 0 {
+		raw, err := json.Marshal(bill.FollowUps)
+		if err != nil {
+			return nil, err
+		}
+		history = new(string(raw))
+	}
 	return &models.RentBill{
+		PaymentMonths:     bill.PaymentMonths,
+		FollowUpsJSON:     history,
+		TenantID:          bill.TenantID,
+		RoomNo:            bill.RoomNo,
+		Version:           bill.Version,
+		ScheduledDate:     bill.ScheduledDate,
+		DueDate:           bill.DueDate,
+		NotifiedDate:      bill.NotifiedDate,
+		Settled:           bill.Settled,
+		ReplacesID:        bill.ReplacesID,
+		FollowUpDate:      bill.FollowUpDate,
+		FollowUp:          bill.FollowUp,
 		RoomID:            bill.RoomID,
 		PeriodMonth:       bill.PeriodMonth,
 		BaseRent:          bill.BaseRent,
@@ -369,6 +455,20 @@ func (r *RentBillRepository) queryRentBills(
 	if params.RoomID > 0 {
 		q = q.Where(r.q.RentBill.RoomID.Eq(params.RoomID))
 	}
+	if params.FeeKind != "" {
+		m := r.q.BillItem
+		items := m.WithContext(ctx).Where(m.Kind.Eq(params.FeeKind)).Select(m.BillID)
+		q = q.Where(gen.Columns{r.q.RentBill.ID}.In(items))
+	}
+	if params.TenantID > 0 {
+		q = q.Where(r.q.RentBill.TenantID.Eq(params.TenantID))
+	}
+	if params.FromDate != "" {
+		q = q.Where(r.q.RentBill.ScheduledDate.Gte(params.FromDate))
+	}
+	if params.ToDate != "" {
+		q = q.Where(r.q.RentBill.ScheduledDate.Lte(params.ToDate))
+	}
 	if params.PeriodMonth != "" {
 		q = q.Where(r.q.RentBill.PeriodMonth.Eq(params.PeriodMonth))
 	}
@@ -397,7 +497,7 @@ func (r *RentBillRepository) ensureRentBillRoomInAccount(
 	if count == 0 {
 		return domainrentbill.ErrRoomNotFound
 	}
-	return nil
+	return rejectLeaseRoom(ctx, r.q, roomID)
 }
 
 // toDomainRentBill 将 GORM 租金账单转换为领域对象。
@@ -414,7 +514,30 @@ func toDomainRentBill(record *models.RentBill) (*domainrentbill.RentBill, error)
 			return nil, fmt.Errorf("账单固定费用快照解码失败: %w", err)
 		}
 	}
+	items, err := decodeBillItems(record.Items)
+	if err != nil {
+		return nil, err
+	}
+	var history []domainrentbill.FollowUp
+	if record.FollowUpsJSON != nil {
+		if err := json.Unmarshal([]byte(*record.FollowUpsJSON), &history); err != nil {
+			return nil, err
+		}
+	}
 	return &domainrentbill.RentBill{
+		PaymentMonths: record.PaymentMonths,
+		FollowUps:     history,
+		TenantID:      record.TenantID,
+		RoomNo:        record.RoomNo,
+		Version:       record.Version,
+		ScheduledDate: record.ScheduledDate,
+		DueDate:       record.DueDate,
+		NotifiedDate:  record.NotifiedDate,
+		Settled:       record.Settled,
+		ReplacesID:    record.ReplacesID,
+		FollowUpDate:  record.FollowUpDate,
+		FollowUp:      record.FollowUp,
+		Items:         items,
 		ID:            record.ID,
 		RoomID:        record.RoomID,
 		PeriodMonth:   record.PeriodMonth,
@@ -444,4 +567,47 @@ func toDomainRentBills(records []*models.RentBill) ([]*domainrentbill.RentBill, 
 		bills = append(bills, bill)
 	}
 	return bills, nil
+}
+
+// MonthlyCash counts only cash allocations to bills, including corrections
+// at the original receipt date and refunds on the day money leaves.
+func (r *RentBillRepository) MonthlyCash(
+	ctx context.Context,
+	owner string,
+	unitID int,
+	month string,
+) (int, error) {
+	begin, err := time.ParseInLocation("2006-01", month, time.FixedZone("Asia/Shanghai", 8*60*60))
+	if err != nil {
+		return 0, err
+	}
+	m := r.q.Payment
+	rooms := accountRooms(ctx, r.q, owner).Where(r.q.Room.UnitID.Eq(unitID)).Select(r.q.Room.ID)
+	rows, err := m.WithContext(ctx).
+		Where(gen.Columns{m.RoomID}.In(rooms), m.OccurredAt.Gte(begin), m.OccurredAt.Lt(begin.AddDate(0, 1, 0))).
+		Preload(m.Allocations).
+		Find()
+	if err != nil {
+		return 0, err
+	}
+	total := 0
+	for _, row := range rows {
+		income, _ := toPayment(row).Cash()
+		total += income
+	}
+	return total, nil
+}
+
+// The old room-month repository cannot change any lease-backed record. Lease
+// postings must go through the room lock and revision check in BookRepository.
+func rejectLeaseRoom(ctx context.Context, q *query.Query, ids ...int) error {
+	m := q.Tenant
+	count, err := m.WithContext(ctx).Where(m.RoomID.In(ids...)).Count()
+	if err != nil {
+		return err
+	}
+	if count != 0 {
+		return domainrentbill.ErrBillChanged
+	}
+	return nil
 }

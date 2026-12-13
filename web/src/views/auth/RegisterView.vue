@@ -12,9 +12,10 @@ import {
 } from '@/utils/authValidation'
 import { errorMessage } from '@/utils/format'
 
-const { auth, router, redirect, restoring, restoreError, restore, signal } =
+const { auth, route, router, redirect, restoring, restoreError, restore, signal } =
   useAuthPage()
-const email = ref('')
+const reset = route.name === 'reset-password'
+const email = ref(reset ? (auth.session.value?.account.Email ?? '') : '')
 const code = ref('')
 const password = ref('')
 const confirmation = ref('')
@@ -26,21 +27,13 @@ const touched = reactive({
   password: false,
   confirmation: false,
 })
-const emailValidation = computed(() =>
-  touched.email ? emailError(email.value) : '',
-)
-const codeValidation = computed(() =>
-  touched.code ? verificationCodeError(code.value) : '',
-)
+const emailValidation = computed(() => (touched.email ? emailError(email.value) : ''))
+const codeValidation = computed(() => (touched.code ? verificationCodeError(code.value) : ''))
 const passwordValidation = computed(() =>
-  touched.password
-    ? registrationPasswordError(password.value, password.value)
-    : '',
+  touched.password ? registrationPasswordError(password.value, password.value) : '',
 )
 const confirmationValidation = computed(() =>
-  touched.confirmation && password.value !== confirmation.value
-    ? '两次输入的密码不一致'
-    : '',
+  touched.confirmation && password.value !== confirmation.value ? '两次输入的密码不一致' : '',
 )
 const emailCode = useEmailCode(email)
 const { sending, remaining, message, error: sendError } = emailCode
@@ -74,7 +67,8 @@ async function submit() {
   busy.value = true
   error.value = ''
   try {
-    await auth.register(
+    const save = reset ? auth.resetPassword : auth.register
+    await save(
       { email: email.value.trim(), code: code.value, password: password.value },
       signal,
     )
@@ -93,8 +87,10 @@ async function submit() {
 
 <template>
   <AuthShell
-    title="创建你的租序账号"
-    description="验证邮箱并设置密码，开启有条理的租赁生活。"
+    :title="reset ? '重设密码' : '创建账号'"
+    :description="
+      reset ? '使用原邮箱验证身份，重设后其他设备会退出登录。' : '验证邮箱并设置登录密码。'
+    "
     :restoring="restoring"
     :restore-error="restoreError"
     @restore="restore"
@@ -112,17 +108,10 @@ async function submit() {
           placeholder="name@example.com"
           :disabled="disabled"
           :aria-invalid="Boolean(emailValidation)"
-          :aria-describedby="
-            emailValidation ? 'register-email-error' : undefined
-          "
+          :aria-describedby="emailValidation ? 'register-email-error' : undefined"
           @blur="touched.email = true"
         />
-        <small
-          v-if="emailValidation"
-          id="register-email-error"
-          class="auth-error"
-          role="alert"
-        >
+        <small v-if="emailValidation" id="register-email-error" class="auth-error" role="alert">
           {{ emailValidation }}
         </small>
       </div>
@@ -150,10 +139,7 @@ async function submit() {
           aria-describedby="register-password-hint"
           @blur="touched.password = true"
         />
-        <small
-          id="register-password-hint"
-          :class="{ 'auth-error': passwordValidation }"
-        >
+        <small id="register-password-hint" :class="{ 'auth-error': passwordValidation }">
           {{ passwordValidation || '密码区分大小写，首尾空格也会保留。' }}
         </small>
       </div>
@@ -167,9 +153,7 @@ async function submit() {
           placeholder="再次输入密码"
           :disabled="disabled"
           :aria-invalid="Boolean(confirmationValidation)"
-          :aria-describedby="
-            confirmationValidation ? 'register-confirmation-error' : undefined
-          "
+          :aria-describedby="confirmationValidation ? 'register-confirmation-error' : undefined"
           @blur="touched.confirmation = true"
         />
         <small
@@ -189,17 +173,18 @@ async function submit() {
         :disabled="disabled || sending"
         class="auth-submit"
       >
-        创建账号并登录 <AppIcon name="arrow-right" :size="17" />
+        {{ reset ? '重设密码并登录' : '创建账号并登录' }}
+        <AppIcon name="arrow-right" :size="17" />
       </el-button>
     </form>
     <p class="auth-switch">
-      已有账号？
+      <span v-if="!reset">已有账号？</span>
       <RouterLink
-        :to="{ path: '/login', query: { redirect } }"
+        :to="auth.isAuthenticated.value ? '/settings' : { path: '/login', query: { redirect } }"
         :aria-disabled="disabled"
         :tabindex="disabled ? -1 : undefined"
         @click="disabled && $event.preventDefault()"
-        >返回登录</RouterLink
+        >{{ auth.isAuthenticated.value ? '返回设置' : '返回登录' }}</RouterLink
       >
     </p>
   </AuthShell>

@@ -1,22 +1,50 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getRoomReadings, getUnitReadings, saveRoomReadings } from '@/api/readings'
 import AsyncState from '@/components/common/AsyncState.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
+import AppDialog from '@/components/common/AppDialog.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import RoomReadingCard from '@/components/readings/RoomReadingCard.vue'
 import RoomReadingForm from '@/components/readings/RoomReadingForm.vue'
 import { useUnits } from '@/stores/units'
 import type { RoomMonthReadings, SaveReadingsInput, UnitMonthReadings } from '@/types/readings'
-import { currentMonth, errorMessage, formatMoney } from '@/utils/format'
+import { readingTotals } from '@/utils/readings'
+import { currentMonth, errorMessage, formatMoney, validMonth, shanghaiDate } from '@/utils/format'
 
-const { selectedUnitId } = useUnits()
-const month = ref(currentMonth())
+const props = defineProps<{
+  initialMonth?: string
+  missing?: boolean
+  initialDate?: string
+  initialTenant?: number
+}>()
+const { selectedUnitId, can } = useUnits()
+const canEdit = computed(() => can('meter_reading.manage'))
+const today = shanghaiDate()
+const month = ref(validMonth(props.initialMonth) ? props.initialMonth : currentMonth())
 const result = ref<UnitMonthReadings>()
 const loading = ref(false)
 const error = ref('')
 const search = ref('')
 const onlyMissing = ref(false)
+const day = ref(props.initialDate ?? (props.initialMonth ? '' : today))
+const mode = ref<'month' | 'week' | 'overdue' | 'range'>('month')
+const from = ref(today)
+const to = ref(today)
+const range = computed(() => {
+  const date = new Date(today)
+  const shift = (days: number) => new Date(+date + days * 86400_000).toISOString().slice(0, 10)
+  if (mode.value === 'overdue') return { to_date: shift(-1) }
+  if (mode.value === 'range') return { from_date: from.value, to_date: to.value }
+  if (mode.value === 'week') {
+    const monday = 1 - (date.getUTCDay() || 7)
+    return { from_date: shift(monday), to_date: shift(monday + 6) }
+  }
+  return undefined
+})
+const tenantId = ref(props.initialTenant)
+const savedSlot = ref<RoomMonthReadings>()
 const includeVacantRecords = ref(false)
 const page = ref(1)
 const pageSize = 12
@@ -30,22 +58,55 @@ const savedNotice = ref('')
 let requestId = 0
 let editorRequestId = 0
 
-const recorded = computed(
-  () => result.value?.summaries.reduce((total, item) => total + item.recorded, 0) ?? 0,
-)
-const filteredRooms = computed(() =>
-  (result.value?.rooms ?? []).filter((room) => {
-    return (
+const scopedRooms = computed(() =>
+  (result.value?.rooms ?? []).filter(
+    (room) =>
       (!search.value.trim() ||
         room.room_no.toLowerCase().includes(search.value.trim().toLowerCase())) &&
-      (!onlyMissing.value || room.missing_count > 0)
-    )
-  }),
+      (!day.value || room.scheduled_date === day.value) &&
+      (!tenantId.value || tenantId.value === room.tenant_id) &&
+      (mode.value !== 'overdue' || room.missing_count > 0),
+  ),
+)
+const scopeTotals = computed(() => readingTotals(scopedRooms.value))
+const nextMissing = computed(() =>
+  scopedRooms.value.find(
+    (room) =>
+      room.missing_count > 0 &&
+      !room.pending_review &&
+      room.scheduled_date <= today &&
+      (room.tenant_id !== editingRoom.value?.tenant_id ||
+        room.kind !== editingRoom.value?.kind ||
+        room.scheduled_date !== editingRoom.value?.scheduled_date),
+  ),
+)
+const filteredRooms = computed(() =>
+  scopedRooms.value.filter((room) => !onlyMissing.value || room.missing_count > 0),
 )
 const visibleRooms = computed(() =>
   filteredRooms.value.slice((page.value - 1) * pageSize, page.value * pageSize),
 )
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredRooms.value.length / pageSize)))
+
+function clearRoomFilters() {
+  search.value = ''
+  onlyMissing.value = false
+  tenantId.value = undefined
+  day.value = ''
+  mode.value = 'month'
+  savedSlot.value = undefined
+  savedNotice.value = ''
+}
+async function showToday() {
+  clearRoomFilters()
+  month.value = today.slice(0, 7)
+  await nextTick()
+  day.value = today
+}
+function chooseMode(value: typeof mode.value) {
+  clearRoomFilters()
+  mode.value = value
+}
 
 async function loadReadings(afterSave = false) {
   const unitId = selectedUnitId.value
@@ -64,7 +125,7 @@ async function loadReadings(afterSave = false) {
   loading.value = true
   error.value = ''
   try {
-    const next = await getUnitReadings(unitId, month.value, includeVacantRecords.value)
+    const next = await getUnitReadings(unitId, month.value, includeVacantRecords.value, range.value)
     if (currentRequest !== requestId) return
     result.value = next
     page.value = Math.min(page.value, pageCount.value)
@@ -87,7 +148,7 @@ async function openEditor(room: RoomMonthReadings) {
   editorError.value = ''
   submitError.value = ''
   try {
-    const latest = await getRoomReadings(room.room_id, room.period_month)
+    const latest = await getRoomReadings(room.room_id, room)
     if (currentRequest === editorRequestId) editingRoom.value = latest
   } catch (cause) {
     if (currentRequest === editorRequestId) editorError.value = errorMessage(cause)
@@ -96,22 +157,34 @@ async function openEditor(room: RoomMonthReadings) {
   }
 }
 
-async function save(input: SaveReadingsInput) {
+async function save(input: SaveReadingsInput, advance = false) {
   const room = editingRoom.value
   const unitId = selectedUnitId.value
   if (!room || !unitId || submitting.value || editorLoading.value || editorError.value) return
-  if (room.unit_id !== unitId || input.period_month !== month.value) return
+  if (room.unit_id !== unitId || input.tenant_id !== room.tenant_id) return
+  const version = editorRequestId
   submitting.value = true
   submitError.value = ''
   try {
     await saveRoomReadings(room.room_id, input)
-    if (unitId !== selectedUnitId.value || input.period_month !== month.value) return
-    editorOpen.value = false
-    savedNotice.value = `${room.room_no} · ${input.period_month} 的抄表记录已保存。`
-    ElMessage.success('抄表已保存')
+    if (unitId !== selectedUnitId.value || version !== editorRequestId) return
+    if (!advance) editorOpen.value = false
+    savedSlot.value = input.defer_review ? undefined : room
+    if (!advance) onlyMissing.value = false
+    savedNotice.value = input.defer_review
+      ? `${room.room_no} · 已暂存，待房东在租约账目核对。`
+      : `${room.room_no} · ${room.scheduled_date} 读数已提交。`
+    ElMessage.success(input.defer_review ? '待房东核对' : '抄表已保存')
     await loadReadings(true)
+    if (advance && unitId === selectedUnitId.value && version === editorRequestId) {
+      const next = nextMissing.value
+      if (next && !error.value) {
+        submitting.value = false
+        await openEditor(next)
+      } else editorOpen.value = false
+    }
   } catch (cause) {
-    if (unitId === selectedUnitId.value && input.period_month === month.value)
+    if (unitId === selectedUnitId.value && version === editorRequestId)
       submitError.value = errorMessage(cause)
   } finally {
     submitting.value = false
@@ -119,22 +192,30 @@ async function save(input: SaveReadingsInput) {
 }
 
 watch(
-  [selectedUnitId, month, includeVacantRecords],
+  [selectedUnitId, month, includeVacantRecords, range],
   ([unitId, periodMonth], [previousUnitId, previousMonth]) => {
     if (unitId !== previousUnitId || periodMonth !== previousMonth) result.value = undefined
     page.value = 1
     search.value = ''
-    onlyMissing.value = false
+    onlyMissing.value = !previousUnitId && !!props.missing
     editorOpen.value = false
     editingRoom.value = undefined
     editorRequestId++
+    if (previousUnitId && (unitId !== previousUnitId || periodMonth !== previousMonth)) {
+      tenantId.value = undefined
+      day.value =
+        unitId !== previousUnitId && periodMonth === today.slice(0, 7) && mode.value === 'month'
+          ? today
+          : ''
+    }
+    savedSlot.value = undefined
     savedNotice.value = ''
     void loadReadings()
   },
   { immediate: true },
 )
 
-watch([search, onlyMissing], () => {
+watch([search, onlyMissing, day, tenantId], () => {
   page.value = 1
 })
 
@@ -146,58 +227,108 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="readings-page">
-    <PageHeader
-      title="月度抄表"
-      description="默认只显示已出租房间。选择“包含空房”可显示所有空房，包括尚未录入的房间；空房不计入待录入数量。"
-    >
+    <PageHeader title="月度抄表">
       <template #actions>
-        <el-button
-          :loading="loading"
-          :disabled="!selectedUnitId"
-          aria-live="polite"
+        <button
+          class="icon-button refresh"
+          aria-label="刷新记录"
+          :disabled="loading || submitting"
           @click="loadReadings()"
         >
-          {{ loading && result ? '正在更新…' : '刷新记录' }}
-        </el-button>
+          <AppIcon name="refresh" :size="18" />
+        </button>
       </template>
     </PageHeader>
-
-    <div class="panel toolbar readings-toolbar">
-      <label class="field month-filter">
-        <span>抄表月份</span>
-        <el-date-picker
-          v-model="month"
-          type="month"
-          format="YYYY-MM"
-          value-format="YYYY-MM"
-          value-on-clear=""
-          popper-class="rent-date-picker"
-          placeholder="选择抄表月份"
-          :disabled="!selectedUnitId"
-          aria-label="抄表月份"
-        />
-      </label>
-      <label class="field search-filter">
-        <span>查找房间</span>
-        <el-input v-model="search" clearable placeholder="输入房间号" :disabled="!selectedUnitId" />
-      </label>
-      <div class="field room-scope-filter">
-        <span>房间范围</span>
-        <el-radio-group
-          v-model="includeVacantRecords"
-          size="large"
-          :disabled="!selectedUnitId || submitting"
-          aria-label="是否展示空房"
-        >
-          <el-radio-button :value="false">仅已出租</el-radio-button>
-          <el-radio-button :value="true">包含空房</el-radio-button>
-        </el-radio-group>
+    <div class="toolbar readings-toolbar">
+      <div class="segmented" role="group" aria-label="抄表房间范围">
+        <button :aria-pressed="!includeVacantRecords" @click="includeVacantRecords = false">
+          在租及待补
+        </button>
+        <button :aria-pressed="includeVacantRecords" @click="includeVacantRecords = true">
+          含退租记录
+        </button>
       </div>
-      <el-checkbox v-model="onlyMissing" class="missing-filter" :disabled="!selectedUnitId">
-        只看待抄表
-      </el-checkbox>
+      <el-date-picker
+        v-if="mode === 'month'"
+        v-model="month"
+        type="month"
+        format="YYYY 年 MM 月"
+        value-format="YYYY-MM"
+        :clearable="false"
+        popper-class="rent-date-picker"
+        aria-label="抄表月份"
+      />
+      <el-input
+        v-model="search"
+        class="search"
+        clearable
+        placeholder="搜索房号"
+        aria-label="搜索房号"
+      >
+        <template #prefix><AppIcon name="search" :size="18" /></template>
+      </el-input>
     </div>
-
+    <div class="section-heading">
+      <div class="actions compact">
+        <button class="btn" :class="{ 'btn-primary': day === today }" @click="showToday">
+          今天应抄
+        </button>
+        <button
+          class="btn"
+          :class="{ 'btn-primary': mode === 'overdue' }"
+          @click="chooseMode('overdue')"
+        >
+          逾期未抄
+        </button>
+        <button class="btn" :class="{ 'btn-primary': mode === 'week' }" @click="chooseMode('week')">
+          本周
+        </button>
+        <button
+          class="btn"
+          :class="{ 'btn-primary': mode === 'month' && !day }"
+          @click="chooseMode('month')"
+        >
+          按月
+        </button>
+        <button
+          class="btn"
+          :class="{ 'btn-primary': mode === 'range' }"
+          @click="chooseMode('range')"
+        >
+          日期范围
+        </button>
+        <template v-if="mode === 'range'">
+          <input type="date" v-model="from" aria-label="抄表起日" /><input
+            type="date"
+            v-model="to"
+            aria-label="抄表止日"
+          />
+        </template>
+        <button
+          v-if="(day && day !== today) || tenantId"
+          class="text-link"
+          @click="clearRoomFilters"
+        >
+          清除筛选 {{ day }} {{ tenantId ? '· 租约 #' + tenantId : '' }}
+        </button>
+      </div>
+      <RouterLink
+        v-if="can('rent_bill.manage') && can('rent_bill.view')"
+        class="btn btn-primary"
+        :to="{
+          path: '/bills',
+          query: {
+            unit_id: selectedUnitId,
+            month: savedSlot?.period_month || month,
+            room_id: savedSlot?.room_id,
+            generate: '1',
+            date: savedSlot?.scheduled_date || day || undefined,
+            tenant_id: savedSlot?.tenant_id || tenantId,
+          },
+        }"
+        >{{ savedSlot ? '预览本户账单' : '预览账单' }}</RouterLink
+      >
+    </div>
     <el-alert
       v-if="savedNotice"
       :title="savedNotice"
@@ -217,69 +348,87 @@ onBeforeUnmount(() => {
         :empty-description="
           selectedUnitId
             ? includeVacantRecords
-              ? '当前显示全部房间。创建房间并绑定抄表项目后，即可记录用量。'
-              : '仅显示已出租房间，可切换“包含空房”查看尚未出租的房间。'
+              ? '当前显示租约对应的交接和月度读数。'
+              : '入住后按每户对应日期抄表，可切换“含退租记录”查看历史。'
             : '选择物业后，查看当月用量和抄表进度。'
         "
         @retry="loadReadings()"
       >
         <template v-if="result">
-          <div class="reading-metrics">
-            <div class="panel metric">
-              <span>本月抄表费用</span>
-              <strong>{{ formatMoney(result.total_fee) }}</strong>
-            </div>
-            <div class="panel metric">
-              <span>已完成抄表</span>
-              <strong>
-                {{ recorded }}
-                <small>项</small>
-              </strong>
-            </div>
-            <div class="panel metric">
-              <span>待录入</span>
-              <strong>
-                {{ result.missing_count }}
-                <small>项</small>
-              </strong>
-            </div>
-          </div>
-          <section
-            v-if="result.summaries.length"
-            class="panel usage-summary"
-            aria-label="抄表项目汇总"
-          >
-            <div v-for="summary in result.summaries" :key="summary.meter_item_id" class="usage-item">
+          <section class="panel usage" aria-label="抄表项目汇总">
+            <div class="reading-metrics">
               <div>
-                <strong>{{ summary.code }}</strong>
-                <span class="muted">
-                  {{ summary.recorded }} 项已录入 · {{ summary.missing }} 项待录入
-                </span>
+                <span class="hint">抄表费用合计</span>
+                <strong class="amount">{{ formatMoney(scopeTotals.total_fee) }}</strong>
               </div>
-              <div class="usage-totals">
-                <span>
-                  {{ Number(summary.usage_amount.toFixed(4)) }}
-                  <small>{{ summary.unit }}</small>
-                </span>
+              <div>
+                <span class="hint">已录入</span>
+                <strong>{{ scopeTotals.recorded }} <small>项</small></strong>
+              </div>
+              <div>
+                <span class="hint">待录入</span>
+                <strong :class="{ pending: scopeTotals.missing_count }"
+                  >{{ scopeTotals.missing_count }} <small>项</small></strong
+                >
+              </div>
+            </div>
+            <details v-if="scopeTotals.summaries.length">
+              <summary>
+                各项用量与费用
+                <span v-if="includeVacantRecords" class="hint">含已退租记录</span>
+              </summary>
+              <div
+                v-for="summary in scopeTotals.summaries"
+                :key="summary.meter_item_id + summary.unit + summary.calc_type"
+                class="usage-line"
+              >
+                <span
+                  >{{ summary.code }}
+                  <small class="hint"
+                    >已录 {{ summary.recorded }} · 待录 {{ summary.missing }}</small
+                  ></span
+                >
+                <span>{{ Number(summary.usage_amount.toFixed(4)) }} {{ summary.unit }}</span>
                 <strong>{{ formatMoney(summary.fee) }}</strong>
               </div>
-            </div>
+            </details>
           </section>
-          <div class="room-section-heading">
-            <h2>房间记录</h2>
-            <span class="muted">共 {{ filteredRooms.length }} 间</span>
+          <div class="section-heading">
+            <h2>
+              抄表记录 <span class="hint">{{ filteredRooms.length }} 次</span>
+            </h2>
+            <el-checkbox v-model="onlyMissing">只看待抄表</el-checkbox>
           </div>
           <AsyncState
             :empty="!filteredRooms.length"
-            empty-title="没有匹配的房间"
-            empty-description="试试其他房间号、取消“只看待抄表”，或切换“包含空房”。"
+            :empty-title="
+              onlyMissing && scopeTotals.missing_count === 0 ? '所选范围已抄完' : '没有匹配的房间'
+            "
+            empty-description="可切换日期范围、取消“只看待抄表”，或查看全部当月记录。"
           >
+            <template #empty>
+              <div class="actions">
+                <button class="btn" @click="clearRoomFilters">查看全部</button>
+                <RouterLink
+                  v-if="
+                    !scopeTotals.missing_count && can('rent_bill.manage') && can('rent_bill.view')
+                  "
+                  class="btn btn-primary"
+                  :to="{
+                    path: '/bills',
+                    query: { unit_id: selectedUnitId, month, generate: '1' },
+                  }"
+                  >生成账单</RouterLink
+                >
+              </div>
+            </template>
             <div class="reading-grid">
               <RoomReadingCard
                 v-for="room in visibleRooms"
-                :key="room.room_id"
+                :key="room.tenant_id + room.kind + room.scheduled_date"
                 :room="room"
                 :disabled="submitting || loading"
+                :can-edit="canEdit"
                 @edit="openEditor"
               />
             </div>
@@ -295,9 +444,9 @@ onBeforeUnmount(() => {
       </AsyncState>
     </section>
 
-    <el-dialog
+    <AppDialog
       v-model="editorOpen"
-      title="记录月度用量"
+      :title="canEdit ? '记录月度用量' : '月度抄表详情'"
       width="min(600px, calc(100vw - 32px))"
       destroy-on-close
       :close-on-click-modal="false"
@@ -312,169 +461,135 @@ onBeforeUnmount(() => {
       >
         <RoomReadingForm
           v-if="editingRoom"
-          :key="`${editingRoom.room_id}-${editingRoom.period_month}`"
+          :key="editingRoom.tenant_id + editingRoom.kind + editingRoom.scheduled_date"
           :room="editingRoom"
           :busy="submitting"
+          :read-only="!canEdit || editingRoom.pending_review || editingRoom.scheduled_date > today"
+          :has-next="!!nextMissing"
           :error="submitError"
           @submit="save"
           @cancel="editorOpen = false"
         />
       </AsyncState>
-    </el-dialog>
+    </AppDialog>
   </div>
 </template>
 
 <style scoped>
-.readings-page {
-  display: grid;
-  gap: 1.5rem;
+.refresh {
+  background: var(--surface);
 }
-.readings-toolbar {
-  padding: 1.25rem;
-  align-items: flex-end;
-  margin-bottom: 0;
-}
-.month-filter {
+.readings-toolbar :deep(.el-date-editor.el-input) {
   width: 11rem;
+  margin-left: auto;
 }
-.search-filter {
-  width: 15rem;
+.search {
+  width: 13rem;
 }
-.missing-filter {
-  margin: 0 0 0.35rem auto;
-}
-.readings-results {
-  position: relative;
+.usage {
+  margin-bottom: 1.45rem;
 }
 .reading-metrics {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: 1.4fr 1fr 1fr;
   gap: 1rem;
 }
-.metric {
-  display: grid;
-  gap: 0.75rem;
-  padding: 1.4rem 1.5rem;
-}
-.metric + .metric {
-  margin-top: 0;
-}
-.metric > span {
-  color: var(--text-secondary, #67717c);
-  font-size: 0.8125rem;
-}
-.metric strong {
-  font-size: clamp(1.25rem, 2.7vw, 2rem);
-  font-weight: 600;
-  letter-spacing: -0.045em;
+.reading-metrics strong {
+  display: block;
+  font-size: clamp(1.25rem, 2.2vw, 1.85rem);
+  margin-top: 0.3rem;
   overflow-wrap: anywhere;
 }
-.metric small {
-  color: var(--text-secondary, #67717c);
-  font-size: 0.8125rem;
-  font-weight: 400;
+.reading-metrics strong small {
+  font-size: 0.83rem;
+  font-weight: 450;
 }
-.usage-summary {
-  padding: 0.25rem 1.25rem;
-  margin-top: 1.5rem;
+.pending {
+  color: var(--orange);
 }
-.usage-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  padding: 1rem 0;
+details {
+  border-top: 1px solid var(--hairline);
+  margin-top: 1rem;
+  padding-top: 0.85rem;
 }
-.usage-item + .usage-item {
-  border-top: 1px solid var(--border, #edf0f3);
+summary {
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 0.89rem;
 }
-.usage-item > div:first-child {
+.usage-line {
   display: grid;
-  gap: 0.25rem;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+  align-items: center;
 }
-.usage-item strong {
-  font-size: 0.875rem;
-  font-weight: 600;
+.usage-line small {
+  margin-left: 0.4rem;
 }
-.usage-item .muted,
-.usage-totals small {
-  font-size: 0.75rem;
+.section-heading {
+  margin-bottom: 0.95rem;
 }
-.usage-totals {
-  display: flex;
-  align-items: baseline;
-  gap: 2rem;
-  font-variant-numeric: tabular-nums;
-}
-.usage-totals > span {
-  font-size: 0.875rem;
-}
-.room-section-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  margin: 1.75rem 0 1rem;
-}
-.room-section-heading h2 {
-  margin: 0;
-  font-size: 1.125rem;
-  letter-spacing: -0.025em;
-}
-.room-section-heading > span {
-  font-size: 0.8125rem;
+.section-heading h2 span {
+  font-weight: 450;
+  padding-left: 0.45rem;
 }
 .reading-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1rem;
-}
-.reading-grid > .reading-card {
-  margin-top: 0;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
 }
 .reading-pagination {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 1rem;
-  margin-top: 1.25rem;
-  font-size: 0.8125rem;
+  gap: 0.75rem;
+  margin-top: 1rem;
 }
-
-@media (max-width: 1250px) {
-  .reading-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.readings-page > .el-alert {
+  margin: 0.75rem 0;
 }
-
-@media (max-width: 650px) {
-  .readings-toolbar {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1rem;
-  }
-  .month-filter,
-  .search-filter {
+@media (max-width: 780px) {
+  .readings-toolbar .segmented {
     width: 100%;
-    min-width: 0;
   }
-  .missing-filter {
-    grid-column: 1 / -1;
+  .segmented button,
+  .search {
+    flex: 1;
+  }
+  .readings-toolbar :deep(.el-date-editor.el-input) {
+    width: min(50%, 12rem);
+  }
+  .usage-line small {
+    display: block;
     margin: 0;
   }
-  .room-scope-filter {
-    grid-column: 1 / -1;
-  }
-  .reading-grid {
-    grid-template-columns: 1fr;
-  }
-  .reading-metrics {
+  .reading-metrics,
+  .usage-line {
     gap: 0.5rem;
+    grid-template-columns: 1.5fr 0.95fr 1fr;
   }
-  .metric {
-    padding: 1rem 0.75rem;
+  .reading-metrics .hint {
+    font-size: 0.75rem;
+  }
+}
+@media (max-width: 460px) {
+  .reading-metrics {
+    grid-template-columns: 1.3fr 0.8fr 1fr;
+  }
+  .reading-metrics strong {
+    font-size: 1.06rem;
+    margin-top: 0.18rem;
+  }
+  .usage {
+    margin-bottom: 0.9rem;
+  }
+  .usage details {
+    margin-top: 0.7rem;
+    padding-top: 0.55rem;
   }
 }
 </style>

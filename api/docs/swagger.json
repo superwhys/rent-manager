@@ -319,6 +319,39 @@
                 }
             }
         },
+        "/auth/password-reset": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "使用邮箱验证码重设已有账号密码，撤销旧会话并重新登录",
+                "parameters": [
+                    {
+                        "description": "邮箱、验证码和新密码",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/auth.RegisterRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-routers_LoginResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/register": {
             "post": {
                 "consumes": [
@@ -417,6 +450,118 @@
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/ginutils.Ret-home_Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/home/report": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "home"
+                ],
+                "summary": "按账期统计最近十二个月的应收、实收、待收和费用构成",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "房源 ID，默认所有具备账单查看权限的房源",
+                        "name": "unit_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "截止月份 YYYY-MM，默认当月",
+                        "name": "period_month",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-home_Report"
+                        }
+                    }
+                }
+            }
+        },
+        "/home/tasks": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "home"
+                ],
+                "summary": "查看全部租约待办和逾期明细",
+                "parameters": [
+                    {
+                        "enum": [
+                            "RENT",
+                            "METER",
+                            "FIXED"
+                        ],
+                        "type": "string",
+                        "name": "fee_kind",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "from_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "name": "group_by_lease",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "kind",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 0,
+                        "type": "integer",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 0,
+                        "type": "integer",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "to_date",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 0,
+                        "type": "integer",
+                        "name": "unit_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-home_TaskPage"
                         }
                     }
                 }
@@ -607,6 +752,127 @@
                         }
                     }
                 }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "meter_item"
+                ],
+                "summary": "删除本人未被房源或房间使用的收费项，保留历史账单快照",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "收费项ID",
+                        "name": "meter_item_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/payments/{payment_id}/refund": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "rent_bill"
+                ],
+                "summary": "按原始收款登记实际退款",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "payment_id",
+                        "name": "payment_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "按原始收款登记实际退款，金额单位为分",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/billing.PaymentCorrection"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-rentbill_Result"
+                        }
+                    }
+                }
+            }
+        },
+        "/payments/{payment_id}/reverse": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "rent_bill"
+                ],
+                "summary": "冲正误登记的交易",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "payment_id",
+                        "name": "payment_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "冲正误登记的交易，金额单位为分",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/billing.PaymentCorrection"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-rentbill_Result"
+                        }
+                    }
+                }
             }
         },
         "/rent-bills/{rent_bill_id}": {
@@ -643,6 +909,51 @@
                 }
             }
         },
+        "/rent-bills/{rent_bill_id}/adjustments": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "rent_bill"
+                ],
+                "summary": "调整费用或免收项目",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "rent_bill_id",
+                        "name": "rent_bill_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "调整费用或免收项目，金额单位为分",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/billing.BillAction"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-rentbill_Result"
+                        }
+                    }
+                }
+            }
+        },
         "/rent-bills/{rent_bill_id}/cancel": {
             "post": {
                 "security": [
@@ -659,22 +970,22 @@
                 "tags": [
                     "rent_bill"
                 ],
-                "summary": "取消账单",
+                "summary": "取消未结算账单",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "账单ID",
+                        "description": "rent_bill_id",
                         "name": "rent_bill_id",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "取消参数",
+                        "description": "取消未结算账单，金额单位为分",
                         "name": "request",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/rentbill.CancelRentBillCommand"
+                            "$ref": "#/definitions/billing.BillAction"
                         }
                     }
                 ],
@@ -682,13 +993,13 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ginutils.Ret-rentbill_RentBillResponse"
+                            "$ref": "#/definitions/ginutils.Ret-rentbill_Result"
                         }
                     }
                 }
             }
         },
-        "/rent-bills/{rent_bill_id}/paid": {
+        "/rent-bills/{rent_bill_id}/follow-up": {
             "post": {
                 "security": [
                     {
@@ -704,22 +1015,22 @@
                 "tags": [
                     "rent_bill"
                 ],
-                "summary": "标记账单已收款",
+                "summary": "记录催收跟进结果",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "账单ID",
+                        "description": "rent_bill_id",
                         "name": "rent_bill_id",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "收款参数",
+                        "description": "记录催收跟进结果，金额单位为分",
                         "name": "request",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/rentbill.MarkRentBillPaidCommand"
+                            "$ref": "#/definitions/billing.BillAction"
                         }
                     }
                 ],
@@ -727,7 +1038,97 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ginutils.Ret-rentbill_RentBillResponse"
+                            "$ref": "#/definitions/ginutils.Ret-rentbill_Result"
+                        }
+                    }
+                }
+            }
+        },
+        "/rent-bills/{rent_bill_id}/notify-record": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "rent_bill"
+                ],
+                "summary": "记录已通知日期和付款截止日",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "rent_bill_id",
+                        "name": "rent_bill_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "记录已通知日期和付款截止日，金额单位为分",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/billing.BillAction"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-rentbill_Result"
+                        }
+                    }
+                }
+            }
+        },
+        "/rent-bills/{rent_bill_id}/reissue": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "rent_bill"
+                ],
+                "summary": "重新开具已取消账单",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "rent_bill_id",
+                        "name": "rent_bill_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "重新开具已取消账单，金额单位为分",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/billing.BillAction"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-rentbill_Result"
                         }
                     }
                 }
@@ -752,6 +1153,30 @@
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/ginutils.Ret-array_rbac_RoleResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/roles/access": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "role"
+                ],
+                "summary": "获取当前账号的全局管理标识和按房源汇总的受托权限",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-rbac_AccessResponse"
                         }
                     }
                 }
@@ -1309,28 +1734,38 @@
                 "tags": [
                     "meter_reading"
                 ],
-                "summary": "获取房间月度抄表状态",
+                "summary": "读取单户指定结算日的表底和用量",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "房间ID",
+                        "description": "room_id",
                         "name": "room_id",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "抄表月份 YYYY-MM",
-                        "name": "period_month",
+                        "name": "kind",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "scheduled_date",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "minimum": 1,
+                        "type": "integer",
+                        "name": "tenant_id",
+                        "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ginutils.Ret-meterreading_RoomMonthReadingsResponse"
+                            "$ref": "#/definitions/ginutils.Ret-billing_ReadingSlot"
                         }
                     }
                 }
@@ -1350,22 +1785,22 @@
                 "tags": [
                     "meter_reading"
                 ],
-                "summary": "保存房间月度抄表",
+                "summary": "确认交接读数或月度抄表更正",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "房间ID",
+                        "description": "room_id",
                         "name": "room_id",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "房间月度抄表",
+                        "description": "确认交接读数或月度抄表更正，金额单位为分",
                         "name": "request",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/meterreading.SaveRoomMonthCommand"
+                            "$ref": "#/definitions/billing.ReadingCommand"
                         }
                     }
                 ],
@@ -1373,7 +1808,52 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ginutils.Ret-meterreading_RoomMonthReadingsResponse"
+                            "$ref": "#/definitions/ginutils.Ret-rentbill_Result"
+                        }
+                    }
+                }
+            }
+        },
+        "/rooms/{room_id}/meter-readings/preview": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "meter_reading"
+                ],
+                "summary": "预览抄表和补录影响",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "room_id",
+                        "name": "room_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "预览抄表和补录影响，金额单位为分",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/billing.ReadingCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-billing_ReadingPreview"
                         }
                     }
                 }
@@ -1400,6 +1880,30 @@
                         "name": "room_id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "租约 ID",
+                        "name": "tenant_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "计划结算起日",
+                        "name": "from_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "计划结算止日",
+                        "name": "to_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "费用类别",
+                        "name": "fee_kind",
+                        "in": "query"
                     },
                     {
                         "type": "string",
@@ -1431,52 +1935,6 @@
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/ginutils.Ret-array_rentbill_RentBillResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/rooms/{room_id}/rent-bills/generate": {
-            "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "按已绑定项目计算抄表费与每月固定费；固定项无需抄表。未收款账单重新生成会替换金额及快照，已收款或取消账单跳过。",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "rent_bill"
-                ],
-                "summary": "生成房间月度账单",
-                "parameters": [
-                    {
-                        "type": "integer",
-                        "description": "房间ID",
-                        "name": "room_id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "生成账单参数",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/rentbill.GenerateRoomRentBillCommand"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/ginutils.Ret-rentbill_GeneratedRentBillsResponse"
                         }
                     }
                 }
@@ -1578,7 +2036,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ginutils.Ret-unit_UnitResponse"
+                            "$ref": "#/definitions/ginutils.Ret-unit_UnitListResponse"
                         }
                     }
                 }
@@ -1818,26 +2276,33 @@
                 "tags": [
                     "meter_reading"
                 ],
-                "summary": "获取单元月度抄表汇总",
+                "summary": "查询每户的交接与月度抄表任务",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "单元ID",
+                        "description": "unit_id",
                         "name": "unit_id",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "抄表月份 YYYY-MM",
-                        "name": "period_month",
-                        "in": "query",
-                        "required": true
+                        "name": "from_date",
+                        "in": "query"
                     },
                     {
                         "type": "boolean",
-                        "description": "是否包含空房（含所选月份未录入的空房），默认 false",
                         "name": "include_vacant_records",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "period_month",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "to_date",
                         "in": "query"
                     }
                 ],
@@ -1845,7 +2310,52 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ginutils.Ret-meterreading_UnitMonthReadingsResponse"
+                            "$ref": "#/definitions/ginutils.Ret-billing_Readings"
+                        }
+                    }
+                }
+            }
+        },
+        "/units/{unit_id}/payments": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "rent_bill"
+                ],
+                "summary": "登记分笔收款、分配或押金处理",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "unit_id",
+                        "name": "unit_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "登记分笔收款、分配或押金处理，金额单位为分",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/billing.PaymentCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-rentbill_Result"
                         }
                     }
                 }
@@ -1872,6 +2382,30 @@
                         "name": "unit_id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "租约 ID",
+                        "name": "tenant_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "计划结算起日",
+                        "name": "from_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "计划结算止日",
+                        "name": "to_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "费用类别",
+                        "name": "fee_kind",
+                        "in": "query"
                     },
                     {
                         "type": "string",
@@ -1915,7 +2449,6 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "为当前已出租房间生成账单，自动计入已绑定的每月固定费；固定项无需抄表。",
                 "consumes": [
                     "application/json"
                 ],
@@ -1925,22 +2458,22 @@
                 "tags": [
                     "rent_bill"
                 ],
-                "summary": "批量生成单元月度账单",
+                "summary": "按选中租约与结算日分户开单",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "单元ID",
+                        "description": "unit_id",
                         "name": "unit_id",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "生成账单参数",
+                        "description": "按选中租约与结算日分户开单，金额单位为分",
                         "name": "request",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/rentbill.GenerateUnitRentBillsCommand"
+                            "$ref": "#/definitions/billing.GenerateCommand"
                         }
                     }
                 ],
@@ -1948,7 +2481,147 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ginutils.Ret-rentbill_GeneratedRentBillsResponse"
+                            "$ref": "#/definitions/ginutils.Ret-array_billing_IssueResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/units/{unit_id}/rent-bills/preview": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "rent_bill"
+                ],
+                "summary": "预览本期可出费用和缺项",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "unit_id",
+                        "name": "unit_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "预览本期可出费用和缺项，金额单位为分",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/billing.BillQuery"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-array_billing_Due"
+                        }
+                    }
+                }
+            }
+        },
+        "/units/{unit_id}/rent-bills/summary": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "rent_bill"
+                ],
+                "summary": "按租约筛选并汇总应收、已结与余额",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "unit_id",
+                        "name": "unit_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "RENT",
+                            "METER",
+                            "FIXED"
+                        ],
+                        "type": "string",
+                        "name": "fee_kind",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "from_date",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 0,
+                        "type": "integer",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 0,
+                        "type": "integer",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "period_month",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 0,
+                        "type": "integer",
+                        "name": "room_id",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "UNPAID",
+                            "PAID",
+                            "CANCELLED",
+                            "PARTIAL",
+                            "OVERDUE",
+                            "CREDIT"
+                        ],
+                        "type": "string",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 0,
+                        "type": "integer",
+                        "name": "tenant_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "to_date",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-billing_BillPage"
                         }
                     }
                 }
@@ -1986,6 +2659,12 @@
                         "type": "integer",
                         "description": "分页偏移",
                         "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "房号关键字",
+                        "name": "room_no",
                         "in": "query"
                     },
                     {
@@ -2049,6 +2728,467 @@
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/ginutils.Ret-room_RoomResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/units/{unit_id}/tenants": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "获取租客与历史租约",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "房源ID",
+                        "name": "unit_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-array_tenant_Response"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "租客姓名和联系电话均为选填，可在入住后补录。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "登记入住并同步房态",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "房源ID",
+                        "name": "unit_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "租约信息，金额以分为单位，日期为 YYYY-MM-DD",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/tenant.CreateCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-tenant_Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/units/{unit_id}/tenants/preview": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "试算入住、续约或调价后的押金、预收租金和每月费用",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "房源ID",
+                        "name": "unit_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "租约与押付方式",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/tenant.PreviewCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-tenant_Preview"
+                        }
+                    }
+                }
+            }
+        },
+        "/units/{unit_id}/tenants/{tenant_id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "查看租客及租约详情",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "房源ID",
+                        "name": "unit_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "租客ID",
+                        "name": "tenant_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-tenant_Response"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "租客姓名和联系电话均为选填，留空或省略对应字段会清空原值。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "更新租客姓名、电话和备注",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "房源ID",
+                        "name": "unit_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "租客ID",
+                        "name": "tenant_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "租约信息，金额以分为单位，日期为 YYYY-MM-DD",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/tenant.UpdateCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-tenant_Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/units/{unit_id}/tenants/{tenant_id}/account": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "rent_bill"
+                ],
+                "summary": "查看单份租约账单、收款与结算记录",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "unit_id",
+                        "name": "unit_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "tenant_id",
+                        "name": "tenant_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-billing_Account"
+                        }
+                    }
+                }
+            }
+        },
+        "/units/{unit_id}/tenants/{tenant_id}/checkout": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "确认退租交接或继续处理原租约结算",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "unit_id",
+                        "name": "unit_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "tenant_id",
+                        "name": "tenant_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "确认退租交接或继续处理原租约结算，金额单位为分",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/billing.CheckoutCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-rentbill_Result"
+                        }
+                    }
+                }
+            }
+        },
+        "/units/{unit_id}/tenants/{tenant_id}/checkout/preview": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "预览退租费用、抵扣及应退金额",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "unit_id",
+                        "name": "unit_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "tenant_id",
+                        "name": "tenant_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "预览退租费用、抵扣及应退金额，金额单位为分",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/billing.CheckoutCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-billing_CheckoutPreview"
+                        }
+                    }
+                }
+            }
+        },
+        "/units/{unit_id}/tenants/{tenant_id}/renew": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "续租并保留原有租期和租金",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "房源ID",
+                        "name": "unit_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "租客ID",
+                        "name": "tenant_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "租约信息，金额以分为单位，日期为 YYYY-MM-DD",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/tenant.RenewCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-tenant_Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/units/{unit_id}/tenants/{tenant_id}/terms": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "调整租约价格、付款周期或收费项，保留到期日和押金",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "房源ID",
+                        "name": "unit_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "租约ID",
+                        "name": "tenant_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "租约版本、生效日、调整原因及试算摘要",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/tenant.RenewCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-tenant_Response"
                         }
                     }
                 }
@@ -2154,6 +3294,796 @@
                 }
             }
         },
+        "billing.Account": {
+            "type": "object",
+            "properties": {
+                "bills": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.RentBillDetailResponse"
+                    }
+                },
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.Change"
+                    }
+                },
+                "credit": {
+                    "type": "integer"
+                },
+                "deposit_amount": {
+                    "type": "integer"
+                },
+                "deposit_balance": {
+                    "type": "integer"
+                },
+                "deposit_received": {
+                    "type": "integer"
+                },
+                "outstanding": {
+                    "type": "integer"
+                },
+                "payments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.Payment"
+                    }
+                },
+                "review_required": {
+                    "type": "boolean"
+                },
+                "reviews": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.MeterReview"
+                    }
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "room_id": {
+                    "type": "integer"
+                },
+                "settlements": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.Settlement"
+                    }
+                },
+                "tenant_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "billing.BillAction": {
+            "type": "object",
+            "required": [
+                "request_id"
+            ],
+            "properties": {
+                "delta": {
+                    "type": "integer"
+                },
+                "due_date": {
+                    "type": "string"
+                },
+                "follow_up_date": {
+                    "type": "string"
+                },
+                "item_id": {
+                    "type": "integer"
+                },
+                "notified_date": {
+                    "type": "string"
+                },
+                "preview_hash": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "request_id": {
+                    "type": "string",
+                    "maxLength": 64
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "waive": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "billing.BillPage": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer"
+                },
+                "bills": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.RentBillResponse"
+                    }
+                },
+                "credit": {
+                    "type": "integer"
+                },
+                "outstanding": {
+                    "type": "integer"
+                },
+                "settled": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "billing.BillQuery": {
+            "type": "object",
+            "properties": {
+                "fee_kind": {
+                    "type": "string",
+                    "enum": [
+                        "RENT",
+                        "METER",
+                        "FIXED"
+                    ]
+                },
+                "from_date": {
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "period_month": {
+                    "type": "string"
+                },
+                "room_id": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "UNPAID",
+                        "PAID",
+                        "CANCELLED",
+                        "PARTIAL",
+                        "OVERDUE",
+                        "CREDIT"
+                    ]
+                },
+                "tenant_id": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "to_date": {
+                    "type": "string"
+                }
+            }
+        },
+        "billing.CheckoutCommand": {
+            "type": "object",
+            "required": [
+                "checkout_date"
+            ],
+            "properties": {
+                "channel": {
+                    "type": "string"
+                },
+                "checkout_date": {
+                    "type": "string"
+                },
+                "checkout_remark": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "deduction": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "deduction_reason": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "deferred": {
+                    "type": "boolean"
+                },
+                "deposit_refund": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "follow_up_date": {
+                    "type": "string"
+                },
+                "last_rent_date": {
+                    "type": "string"
+                },
+                "offsets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.Allocation"
+                    }
+                },
+                "preview_hash": {
+                    "type": "string"
+                },
+                "readings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/billing.ReadingInput"
+                    }
+                },
+                "received": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "rent_refund": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "transfer_credit": {
+                    "type": "boolean"
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 1
+                }
+            }
+        },
+        "billing.CheckoutPreview": {
+            "type": "object",
+            "properties": {
+                "billed_through": {
+                    "type": "string"
+                },
+                "bills": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/billing.SettlementBill"
+                    }
+                },
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.Change"
+                    }
+                },
+                "checkout_date": {
+                    "type": "string"
+                },
+                "closing": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/meterreading.Line"
+                    }
+                },
+                "credit": {
+                    "type": "integer"
+                },
+                "deposit_balance": {
+                    "type": "integer"
+                },
+                "deposit_before": {
+                    "type": "integer"
+                },
+                "last_rent_date": {
+                    "type": "string"
+                },
+                "missing_count": {
+                    "type": "integer"
+                },
+                "missing_items": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "outstanding": {
+                    "type": "integer"
+                },
+                "pending": {
+                    "type": "boolean"
+                },
+                "prepaid_through": {
+                    "type": "string"
+                },
+                "preview_hash": {
+                    "type": "string"
+                },
+                "rent_days": {
+                    "type": "integer"
+                },
+                "transferred": {
+                    "type": "integer"
+                }
+            }
+        },
+        "billing.Due": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer"
+                },
+                "deposit_months": {
+                    "type": "integer"
+                },
+                "fee_kind": {
+                    "type": "string"
+                },
+                "floor": {
+                    "type": "integer"
+                },
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.Snapshot"
+                    }
+                },
+                "missing": {
+                    "type": "integer"
+                },
+                "missing_items": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "preview_hash": {
+                    "type": "string"
+                },
+                "previous_balance": {
+                    "type": "integer"
+                },
+                "rent_payment_months": {
+                    "type": "integer"
+                },
+                "review": {
+                    "type": "boolean"
+                },
+                "room_id": {
+                    "type": "integer"
+                },
+                "room_no": {
+                    "type": "string"
+                },
+                "scheduled_date": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "billing.GenerateCommand": {
+            "type": "object",
+            "required": [
+                "request_id",
+                "selections"
+            ],
+            "properties": {
+                "remark": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "request_id": {
+                    "type": "string",
+                    "maxLength": 64
+                },
+                "selections": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/billing.Selection"
+                    }
+                }
+            }
+        },
+        "billing.HandoverPreview": {
+            "type": "object",
+            "properties": {
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.Change"
+                    }
+                },
+                "openings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/meterreading.Point"
+                    }
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "billing.IssueResult": {
+            "type": "object",
+            "properties": {
+                "bill_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "error": {
+                    "type": "string"
+                },
+                "payment_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "point_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "room_id": {
+                    "type": "integer"
+                },
+                "scheduled_date": {
+                    "type": "string"
+                },
+                "settlement_version": {
+                    "type": "integer"
+                },
+                "tenant_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "billing.PaymentCommand": {
+            "type": "object",
+            "required": [
+                "request_id"
+            ],
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "allocations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.Allocation"
+                    }
+                },
+                "amount": {
+                    "type": "integer"
+                },
+                "channel": {
+                    "type": "string"
+                },
+                "occurred_at": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "request_id": {
+                    "type": "string",
+                    "maxLength": 64
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "source_bill_id": {
+                    "type": "integer"
+                },
+                "target_bill_id": {
+                    "type": "integer"
+                },
+                "tenant_id": {
+                    "type": "integer",
+                    "minimum": 1
+                }
+            }
+        },
+        "billing.PaymentCorrection": {
+            "type": "object",
+            "required": [
+                "reason",
+                "request_id",
+                "revision"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "request_id": {
+                    "type": "string",
+                    "maxLength": 64
+                },
+                "revision": {
+                    "type": "string"
+                }
+            }
+        },
+        "billing.ReadingCommand": {
+            "type": "object",
+            "required": [
+                "revision"
+            ],
+            "properties": {
+                "confirm_changes": {
+                    "type": "boolean"
+                },
+                "confirm_handover": {
+                    "type": "boolean"
+                },
+                "defer_review": {
+                    "type": "boolean"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "preview_hash": {
+                    "type": "string"
+                },
+                "readings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/billing.ReadingInput"
+                    }
+                },
+                "reject": {
+                    "type": "boolean"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "review_id": {
+                    "type": "integer"
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "scheduled_date": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "transfer_credit": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "billing.ReadingInput": {
+            "type": "object",
+            "required": [
+                "current_reading"
+            ],
+            "properties": {
+                "combine_gap": {
+                    "type": "boolean"
+                },
+                "current_reading": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "meter_item_id": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "new_baseline": {
+                    "type": "number"
+                },
+                "reading_time": {
+                    "type": "string"
+                },
+                "remark": {
+                    "type": "string",
+                    "maxLength": 255
+                }
+            }
+        },
+        "billing.ReadingPreview": {
+            "type": "object",
+            "properties": {
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.Change"
+                    }
+                },
+                "extra": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.Snapshot"
+                    }
+                },
+                "handover": {
+                    "$ref": "#/definitions/billing.HandoverPreview"
+                },
+                "points": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/meterreading.Point"
+                    }
+                },
+                "preview_hash": {
+                    "type": "string"
+                },
+                "requires_review": {
+                    "type": "boolean"
+                },
+                "transferable": {
+                    "type": "integer"
+                }
+            }
+        },
+        "billing.ReadingSlot": {
+            "type": "object",
+            "properties": {
+                "is_active": {
+                    "type": "boolean"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "missing_count": {
+                    "type": "integer"
+                },
+                "pending_review": {
+                    "type": "boolean"
+                },
+                "period_month": {
+                    "type": "string"
+                },
+                "readings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/meterreading.Line"
+                    }
+                },
+                "rent_due": {
+                    "type": "boolean"
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "room_id": {
+                    "type": "integer"
+                },
+                "room_no": {
+                    "type": "string"
+                },
+                "scheduled_date": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "integer"
+                },
+                "total_fee": {
+                    "type": "integer"
+                },
+                "unit_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "billing.Readings": {
+            "type": "object",
+            "properties": {
+                "missing_count": {
+                    "type": "integer"
+                },
+                "period_month": {
+                    "type": "string"
+                },
+                "rooms": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/billing.ReadingSlot"
+                    }
+                },
+                "summaries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/meterreading.MeterItemSummaryResponse"
+                    }
+                },
+                "total_fee": {
+                    "type": "integer"
+                },
+                "unit_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "billing.Selection": {
+            "type": "object",
+            "required": [
+                "preview_hash",
+                "scheduled_date"
+            ],
+            "properties": {
+                "allow_missing": {
+                    "type": "boolean"
+                },
+                "fee_kind": {
+                    "type": "string",
+                    "enum": [
+                        "RENT",
+                        "METER",
+                        "FIXED"
+                    ]
+                },
+                "preview_hash": {
+                    "type": "string"
+                },
+                "room_id": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "scheduled_date": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "integer",
+                    "minimum": 1
+                }
+            }
+        },
+        "billing.SettlementBill": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer"
+                },
+                "bill_id": {
+                    "type": "integer"
+                },
+                "credit": {
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.BillItem"
+                    }
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "outstanding": {
+                    "type": "integer"
+                },
+                "scheduled_date": {
+                    "type": "string"
+                },
+                "settled": {
+                    "type": "integer"
+                }
+            }
+        },
         "ginutils.Ret-any": {
             "type": "object",
             "properties": {
@@ -2161,6 +4091,36 @@
                     "type": "integer"
                 },
                 "data": {},
+                "message": {}
+            }
+        },
+        "ginutils.Ret-array_billing_Due": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/billing.Due"
+                    }
+                },
+                "message": {}
+            }
+        },
+        "ginutils.Ret-array_billing_IssueResult": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/billing.IssueResult"
+                    }
+                },
                 "message": {}
             }
         },
@@ -2284,6 +4244,21 @@
                 "message": {}
             }
         },
+        "ginutils.Ret-array_tenant_Response": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tenant.Response"
+                    }
+                },
+                "message": {}
+            }
+        },
         "ginutils.Ret-array_unit_UnitListResponse": {
             "type": "object",
             "properties": {
@@ -2323,6 +4298,90 @@
                 "message": {}
             }
         },
+        "ginutils.Ret-billing_Account": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/billing.Account"
+                },
+                "message": {}
+            }
+        },
+        "ginutils.Ret-billing_BillPage": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/billing.BillPage"
+                },
+                "message": {}
+            }
+        },
+        "ginutils.Ret-billing_CheckoutPreview": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/billing.CheckoutPreview"
+                },
+                "message": {}
+            }
+        },
+        "ginutils.Ret-billing_ReadingPreview": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/billing.ReadingPreview"
+                },
+                "message": {}
+            }
+        },
+        "ginutils.Ret-billing_ReadingSlot": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/billing.ReadingSlot"
+                },
+                "message": {}
+            }
+        },
+        "ginutils.Ret-billing_Readings": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/billing.Readings"
+                },
+                "message": {}
+            }
+        },
+        "ginutils.Ret-home_Report": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/home.Report"
+                },
+                "message": {}
+            }
+        },
         "ginutils.Ret-home_Response": {
             "type": "object",
             "properties": {
@@ -2331,6 +4390,18 @@
                 },
                 "data": {
                     "$ref": "#/definitions/home.Response"
+                },
+                "message": {}
+            }
+        },
+        "ginutils.Ret-home_TaskPage": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/home.TaskPage"
                 },
                 "message": {}
             }
@@ -2347,26 +4418,14 @@
                 "message": {}
             }
         },
-        "ginutils.Ret-meterreading_RoomMonthReadingsResponse": {
+        "ginutils.Ret-rbac_AccessResponse": {
             "type": "object",
             "properties": {
                 "code": {
                     "type": "integer"
                 },
                 "data": {
-                    "$ref": "#/definitions/meterreading.RoomMonthReadingsResponse"
-                },
-                "message": {}
-            }
-        },
-        "ginutils.Ret-meterreading_UnitMonthReadingsResponse": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "type": "integer"
-                },
-                "data": {
-                    "$ref": "#/definitions/meterreading.UnitMonthReadingsResponse"
+                    "$ref": "#/definitions/rbac.AccessResponse"
                 },
                 "message": {}
             }
@@ -2383,18 +4442,6 @@
                 "message": {}
             }
         },
-        "ginutils.Ret-rentbill_GeneratedRentBillsResponse": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "type": "integer"
-                },
-                "data": {
-                    "$ref": "#/definitions/rentbill.GeneratedRentBillsResponse"
-                },
-                "message": {}
-            }
-        },
         "ginutils.Ret-rentbill_RentBillDetailResponse": {
             "type": "object",
             "properties": {
@@ -2407,14 +4454,14 @@
                 "message": {}
             }
         },
-        "ginutils.Ret-rentbill_RentBillResponse": {
+        "ginutils.Ret-rentbill_Result": {
             "type": "object",
             "properties": {
                 "code": {
                     "type": "integer"
                 },
                 "data": {
-                    "$ref": "#/definitions/rentbill.RentBillResponse"
+                    "$ref": "#/definitions/rentbill.Result"
                 },
                 "message": {}
             }
@@ -2467,6 +4514,42 @@
                 "message": {}
             }
         },
+        "ginutils.Ret-tenant_Preview": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/tenant.Preview"
+                },
+                "message": {}
+            }
+        },
+        "ginutils.Ret-tenant_Response": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/tenant.Response"
+                },
+                "message": {}
+            }
+        },
+        "ginutils.Ret-unit_UnitListResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/unit.UnitListResponse"
+                },
+                "message": {}
+            }
+        },
         "ginutils.Ret-unit_UnitResponse": {
             "type": "object",
             "properties": {
@@ -2496,6 +4579,137 @@
                 }
             }
         },
+        "home.CashEntry": {
+            "type": "object",
+            "properties": {
+                "actor_id": {
+                    "type": "string"
+                },
+                "channel": {
+                    "type": "string"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "deposit": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "income": {
+                    "type": "integer"
+                },
+                "room_id": {
+                    "type": "integer"
+                },
+                "room_no": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "integer"
+                },
+                "unit_id": {
+                    "type": "integer"
+                },
+                "unit_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "home.LeaseAlert": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "unit_id": {
+                    "type": "integer"
+                },
+                "unit_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "home.Month": {
+            "type": "object",
+            "properties": {
+                "base_rent": {
+                    "type": "integer"
+                },
+                "credit": {
+                    "type": "integer"
+                },
+                "deposit_in": {
+                    "type": "integer"
+                },
+                "deposit_out": {
+                    "type": "integer"
+                },
+                "expected": {
+                    "type": "integer"
+                },
+                "fixed_fee": {
+                    "type": "integer"
+                },
+                "income": {
+                    "type": "integer"
+                },
+                "meter_fee": {
+                    "type": "integer"
+                },
+                "net_income": {
+                    "type": "integer"
+                },
+                "overdue": {
+                    "type": "integer"
+                },
+                "paid_count": {
+                    "type": "integer"
+                },
+                "period_month": {
+                    "type": "string"
+                },
+                "received": {
+                    "type": "integer"
+                },
+                "refunded": {
+                    "type": "integer"
+                },
+                "unissued": {
+                    "type": "integer"
+                },
+                "unpaid": {
+                    "type": "integer"
+                },
+                "unpaid_count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "home.Report": {
+            "type": "object",
+            "properties": {
+                "cash": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/home.CashEntry"
+                    }
+                },
+                "deposit_units": {
+                    "type": "integer"
+                },
+                "months": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/home.Month"
+                    }
+                },
+                "unit_count": {
+                    "type": "integer"
+                }
+            }
+        },
         "home.Response": {
             "type": "object",
             "properties": {
@@ -2511,14 +4725,29 @@
                 "income_decimal": {
                     "type": "string"
                 },
+                "lease_alerts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/home.LeaseAlert"
+                    }
+                },
                 "monthly_growth": {
                     "type": "string"
+                },
+                "report": {
+                    "$ref": "#/definitions/home.Report"
+                },
+                "room_unit_count": {
+                    "type": "integer"
                 },
                 "stats": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/home.StatResponse"
                     }
+                },
+                "tasks": {
+                    "$ref": "#/definitions/home.TaskPage"
                 },
                 "todos": {
                     "type": "array",
@@ -2542,10 +4771,134 @@
                 }
             }
         },
+        "home.Task": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer"
+                },
+                "archived": {
+                    "type": "boolean"
+                },
+                "bill_id": {
+                    "type": "integer"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "fees": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "floor": {
+                    "type": "integer"
+                },
+                "follow_up_date": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "missing": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "overdue_days": {
+                    "type": "integer"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "room_id": {
+                    "type": "integer"
+                },
+                "room_no": {
+                    "type": "string"
+                },
+                "settled": {
+                    "type": "integer"
+                },
+                "tenant_id": {
+                    "type": "integer"
+                },
+                "unit_id": {
+                    "type": "integer"
+                },
+                "unit_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "home.TaskPage": {
+            "type": "object",
+            "properties": {
+                "credit": {
+                    "type": "integer"
+                },
+                "deposits": {
+                    "type": "integer"
+                },
+                "lease_count": {
+                    "type": "integer"
+                },
+                "longest": {
+                    "type": "integer"
+                },
+                "missing": {
+                    "type": "integer"
+                },
+                "overdue": {
+                    "type": "integer"
+                },
+                "overdue_count": {
+                    "type": "integer"
+                },
+                "overdue_leases": {
+                    "type": "integer"
+                },
+                "pending_count": {
+                    "type": "integer"
+                },
+                "pending_refund": {
+                    "type": "integer"
+                },
+                "reading_units": {
+                    "type": "integer"
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/home.Task"
+                    }
+                },
+                "today_count": {
+                    "type": "integer"
+                },
+                "today_missing": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "unissued": {
+                    "type": "integer"
+                }
+            }
+        },
         "home.TodoResponse": {
             "type": "object",
             "properties": {
                 "description": {
+                    "type": "string"
+                },
+                "period_month": {
                     "type": "string"
                 },
                 "tag": {
@@ -2553,6 +4906,9 @@
                 },
                 "title": {
                     "type": "string"
+                },
+                "unit_id": {
+                    "type": "integer"
                 }
             }
         },
@@ -2652,6 +5008,68 @@
                 }
             }
         },
+        "meterreading.Line": {
+            "type": "object",
+            "properties": {
+                "combine_gap": {
+                    "type": "boolean"
+                },
+                "covered": {
+                    "type": "boolean"
+                },
+                "current_reading": {
+                    "type": "number"
+                },
+                "fee": {
+                    "type": "integer"
+                },
+                "gap": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "is_recorded": {
+                    "type": "boolean"
+                },
+                "meter_item": {
+                    "$ref": "#/definitions/tenant.Fee"
+                },
+                "previous_date": {
+                    "type": "string"
+                },
+                "previous_reading": {
+                    "type": "number"
+                },
+                "reader_id": {
+                    "type": "string"
+                },
+                "reading_time": {
+                    "type": "string"
+                },
+                "remark": {
+                    "type": "string"
+                },
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/meterreading.Segment"
+                    }
+                },
+                "shared_point_id": {
+                    "type": "integer"
+                },
+                "usage_amount": {
+                    "type": "number"
+                },
+                "vacant_usage": {
+                    "type": "number"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
         "meterreading.MeterItemSummaryResponse": {
             "type": "object",
             "properties": {
@@ -2684,35 +5102,12 @@
                 }
             }
         },
-        "meterreading.MeterReadingInput": {
-            "type": "object",
-            "required": [
-                "meter_item_id"
-            ],
-            "properties": {
-                "current_reading": {
-                    "type": "number",
-                    "minimum": 0
-                },
-                "meter_item_id": {
-                    "type": "integer",
-                    "minimum": 1
-                },
-                "previous_reading": {
-                    "type": "number",
-                    "minimum": 0
-                },
-                "reading_time": {
-                    "type": "string"
-                },
-                "remark": {
-                    "type": "string"
-                }
-            }
-        },
         "meterreading.MeterReadingLineResponse": {
             "type": "object",
             "properties": {
+                "can_edit_baseline": {
+                    "type": "boolean"
+                },
                 "current_reading": {
                     "type": "number"
                 },
@@ -2757,88 +5152,90 @@
                 }
             }
         },
-        "meterreading.RoomMonthReadingsResponse": {
+        "meterreading.Point": {
             "type": "object",
             "properties": {
-                "is_active": {
+                "combine_gap": {
                     "type": "boolean"
                 },
-                "missing_count": {
+                "current_reading": {
+                    "type": "number"
+                },
+                "id": {
                     "type": "integer"
                 },
-                "period_month": {
+                "kind": {
                     "type": "string"
                 },
-                "readings": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/meterreading.MeterReadingLineResponse"
-                    }
-                },
-                "room_id": {
+                "meter_item_id": {
                     "type": "integer"
                 },
-                "room_no": {
+                "new_baseline": {
+                    "type": "number"
+                },
+                "reader_id": {
                     "type": "string"
                 },
-                "total_fee": {
+                "reading_time": {
+                    "type": "string"
+                },
+                "remark": {
+                    "type": "string"
+                },
+                "scheduled_date": {
+                    "type": "string"
+                },
+                "shared_point_id": {
                     "type": "integer"
                 },
-                "unit_id": {
+                "vacant_usage": {
+                    "type": "number"
+                },
+                "version": {
                     "type": "integer"
                 }
             }
         },
-        "meterreading.SaveRoomMonthCommand": {
+        "meterreading.Segment": {
             "type": "object",
-            "required": [
-                "RoomID",
-                "period_month",
-                "readings"
-            ],
             "properties": {
-                "RoomID": {
-                    "type": "integer",
-                    "minimum": 1
+                "amount": {
+                    "type": "integer"
                 },
-                "period_month": {
+                "current_reading": {
+                    "type": "number"
+                },
+                "from": {
                     "type": "string"
                 },
-                "readings": {
-                    "type": "array",
-                    "minItems": 1,
-                    "items": {
-                        "$ref": "#/definitions/meterreading.MeterReadingInput"
-                    }
+                "previous_reading": {
+                    "type": "number"
+                },
+                "to": {
+                    "type": "string"
+                },
+                "unit_price": {
+                    "type": "number"
+                },
+                "usage_amount": {
+                    "type": "number"
                 }
             }
         },
-        "meterreading.UnitMonthReadingsResponse": {
+        "rbac.AccessResponse": {
             "type": "object",
             "properties": {
-                "missing_count": {
-                    "type": "integer"
-                },
-                "period_month": {
-                    "type": "string"
-                },
-                "rooms": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/meterreading.RoomMonthReadingsResponse"
+                "grants": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
                     }
                 },
-                "summaries": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/meterreading.MeterItemSummaryResponse"
-                    }
-                },
-                "total_fee": {
-                    "type": "integer"
-                },
-                "unit_id": {
-                    "type": "integer"
+                "is_admin": {
+                    "type": "boolean"
                 }
             }
         },
@@ -2889,6 +5286,12 @@
                 },
                 "name": {
                     "type": "string"
+                },
+                "permission_group_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
                 }
             }
         },
@@ -2930,6 +5333,9 @@
         "rbac.PermissionGroupResponse": {
             "type": "object",
             "properties": {
+                "builtin": {
+                    "type": "boolean"
+                },
                 "code": {
                     "type": "string"
                 },
@@ -3082,21 +5488,115 @@
                 },
                 "name": {
                     "type": "string"
+                },
+                "permission_group_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
                 }
             }
         },
-        "rentbill.CancelRentBillCommand": {
+        "rentbill.Adjustment": {
             "type": "object",
-            "required": [
-                "RentBillID"
-            ],
             "properties": {
-                "RentBillID": {
-                    "type": "integer",
-                    "minimum": 1
-                },
-                "remark": {
+                "actor_id": {
                     "type": "string"
+                },
+                "at": {
+                    "type": "string"
+                },
+                "basis": {
+                    "$ref": "#/definitions/rentbill.Snapshot"
+                },
+                "delta": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "rentbill.Allocation": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer"
+                },
+                "bill_id": {
+                    "type": "integer"
+                },
+                "item_id": {
+                    "type": "integer"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "rentbill.BillEntry": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer"
+                },
+                "channel": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "occurred_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "rentbill.BillItem": {
+            "type": "object",
+            "properties": {
+                "adjustments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.Adjustment"
+                    }
+                },
+                "amount": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "original": {
+                    "$ref": "#/definitions/rentbill.Snapshot"
+                },
+                "settled": {
+                    "type": "integer"
+                },
+                "waived": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "rentbill.Change": {
+            "type": "object",
+            "properties": {
+                "after": {
+                    "$ref": "#/definitions/rentbill.Snapshot"
+                },
+                "before": {
+                    "$ref": "#/definitions/rentbill.Snapshot"
+                },
+                "bill_id": {
+                    "type": "integer"
+                },
+                "delta": {
+                    "type": "integer"
+                },
+                "item_id": {
+                    "type": "integer"
                 }
             }
         },
@@ -3114,72 +5614,74 @@
                 }
             }
         },
-        "rentbill.GenerateRoomRentBillCommand": {
+        "rentbill.FollowUp": {
             "type": "object",
-            "required": [
-                "RoomID",
-                "period_month"
-            ],
             "properties": {
-                "RoomID": {
-                    "type": "integer",
-                    "minimum": 1
-                },
-                "period_month": {
+                "actor_id": {
                     "type": "string"
                 },
-                "remark": {
+                "at": {
+                    "type": "string"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "note": {
                     "type": "string"
                 }
             }
         },
-        "rentbill.GenerateUnitRentBillsCommand": {
-            "type": "object",
-            "required": [
-                "UnitID",
-                "period_month"
-            ],
-            "properties": {
-                "UnitID": {
-                    "type": "integer",
-                    "minimum": 1
-                },
-                "period_month": {
-                    "type": "string"
-                },
-                "remark": {
-                    "type": "string"
-                }
-            }
-        },
-        "rentbill.GeneratedRentBillsResponse": {
+        "rentbill.MeterReview": {
             "type": "object",
             "properties": {
-                "saved_bills": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/rentbill.RentBillResponse"
-                    }
+                "actor_id": {
+                    "type": "string"
                 },
-                "skipped_bills": {
+                "id": {
+                    "type": "integer"
+                },
+                "points": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/rentbill.RentBillResponse"
+                        "$ref": "#/definitions/meterreading.Point"
                     }
                 }
             }
         },
-        "rentbill.MarkRentBillPaidCommand": {
+        "rentbill.Payment": {
             "type": "object",
-            "required": [
-                "RentBillID"
-            ],
             "properties": {
-                "RentBillID": {
-                    "type": "integer",
-                    "minimum": 1
+                "actor_id": {
+                    "type": "string"
                 },
-                "paid_at": {
+                "allocations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.Allocation"
+                    }
+                },
+                "amount": {
+                    "type": "integer"
+                },
+                "channel": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "occurred_at": {
+                    "type": "string"
+                },
+                "original_id": {
+                    "type": "integer"
+                },
+                "reason": {
                     "type": "string"
                 }
             }
@@ -3187,10 +5689,28 @@
         "rentbill.RentBillDetailResponse": {
             "type": "object",
             "properties": {
+                "balance": {
+                    "type": "integer"
+                },
                 "base_rent": {
                     "type": "integer"
                 },
+                "cash": {
+                    "type": "integer"
+                },
                 "created_at": {
+                    "type": "string"
+                },
+                "credit": {
+                    "type": "integer"
+                },
+                "days_overdue": {
+                    "type": "integer"
+                },
+                "deposit_months": {
+                    "type": "integer"
+                },
+                "due_date": {
                     "type": "string"
                 },
                 "fixed_fee": {
@@ -3202,8 +5722,35 @@
                         "$ref": "#/definitions/rentbill.FixedItemResponse"
                     }
                 },
+                "follow_up": {
+                    "type": "string"
+                },
+                "follow_up_date": {
+                    "type": "string"
+                },
+                "follow_ups": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.FollowUp"
+                    }
+                },
+                "history": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.BillEntry"
+                    }
+                },
                 "id": {
                     "type": "integer"
+                },
+                "internal": {
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.BillItem"
+                    }
                 },
                 "meter_fee": {
                     "type": "integer"
@@ -3214,6 +5761,12 @@
                         "$ref": "#/definitions/meterreading.MeterReadingLineResponse"
                     }
                 },
+                "notified_date": {
+                    "type": "string"
+                },
+                "other_balance": {
+                    "type": "integer"
+                },
                 "paid_at": {
                     "type": "string"
                 },
@@ -3223,31 +5776,73 @@
                 "remark": {
                     "type": "string"
                 },
+                "rent_payment_months": {
+                    "type": "integer"
+                },
+                "replaces_id": {
+                    "type": "integer"
+                },
+                "review_required": {
+                    "type": "boolean"
+                },
                 "room_id": {
+                    "type": "integer"
+                },
+                "room_no": {
+                    "type": "string"
+                },
+                "scheduled_date": {
+                    "type": "string"
+                },
+                "settled_amount": {
                     "type": "integer"
                 },
                 "status": {
                     "type": "string"
+                },
+                "tenant_id": {
+                    "type": "integer"
                 },
                 "total_amount": {
                     "type": "integer"
                 },
                 "updated_at": {
                     "type": "string"
+                },
+                "version": {
+                    "type": "integer"
                 }
             }
         },
         "rentbill.RentBillResponse": {
             "type": "object",
             "properties": {
+                "balance": {
+                    "type": "integer"
+                },
                 "base_rent": {
                     "type": "integer"
                 },
                 "created_at": {
                     "type": "string"
                 },
+                "credit": {
+                    "type": "integer"
+                },
+                "days_overdue": {
+                    "type": "integer"
+                },
+                "due_date": {
+                    "type": "string"
+                },
                 "fixed_fee": {
                     "type": "integer"
+                },
+                "follow_up": {
+                    "type": "string"
+                },
+                "follow_up_date": {
+                    "type": "string"
                 },
                 "id": {
                     "type": "integer"
@@ -3255,6 +5850,9 @@
                 "meter_fee": {
                     "type": "integer"
                 },
+                "notified_date": {
+                    "type": "string"
+                },
                 "paid_at": {
                     "type": "string"
                 },
@@ -3264,16 +5862,219 @@
                 "remark": {
                     "type": "string"
                 },
+                "replaces_id": {
+                    "type": "integer"
+                },
                 "room_id": {
+                    "type": "integer"
+                },
+                "room_no": {
+                    "type": "string"
+                },
+                "scheduled_date": {
+                    "type": "string"
+                },
+                "settled_amount": {
                     "type": "integer"
                 },
                 "status": {
                     "type": "string"
                 },
+                "tenant_id": {
+                    "type": "integer"
+                },
                 "total_amount": {
                     "type": "integer"
                 },
                 "updated_at": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "rentbill.Result": {
+            "type": "object",
+            "properties": {
+                "bill_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "payment_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "point_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "settlement_version": {
+                    "type": "integer"
+                },
+                "tenant_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "rentbill.Settlement": {
+            "type": "object",
+            "properties": {
+                "actor_id": {
+                    "type": "string"
+                },
+                "bill_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "checkout_date": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "credit": {
+                    "type": "integer"
+                },
+                "deducted": {
+                    "type": "integer"
+                },
+                "deduction_reason": {
+                    "type": "string"
+                },
+                "deferred": {
+                    "type": "boolean"
+                },
+                "deposit_balance": {
+                    "type": "integer"
+                },
+                "deposit_before": {
+                    "type": "integer"
+                },
+                "deposit_refund": {
+                    "type": "integer"
+                },
+                "follow_up_date": {
+                    "type": "string"
+                },
+                "last_rent_date": {
+                    "type": "string"
+                },
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.SettlementLine"
+                    }
+                },
+                "missing_count": {
+                    "type": "integer"
+                },
+                "missing_items": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "outstanding": {
+                    "type": "integer"
+                },
+                "payment_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "received": {
+                    "type": "integer"
+                },
+                "rent_refund": {
+                    "type": "integer"
+                },
+                "room_no": {
+                    "type": "string"
+                },
+                "transferred": {
+                    "type": "integer"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "rentbill.SettlementLine": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer"
+                },
+                "bill_id": {
+                    "type": "integer"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "settled": {
+                    "type": "integer"
+                },
+                "start_date": {
+                    "type": "string"
+                }
+            }
+        },
+        "rentbill.Snapshot": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer"
+                },
+                "due_date": {
+                    "type": "string"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "meter_item_id": {
+                    "type": "integer"
+                },
+                "month_index": {
+                    "type": "integer"
+                },
+                "rates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tenant.Rate"
+                    }
+                },
+                "reading": {
+                    "$ref": "#/definitions/meterreading.Line"
+                },
+                "source_key": {
+                    "type": "string"
+                },
+                "start_date": {
                     "type": "string"
                 }
             }
@@ -3320,8 +6121,26 @@
         "room.RoomResponse": {
             "type": "object",
             "properties": {
+                "current_rent": {
+                    "type": "integer"
+                },
+                "deposit_amount": {
+                    "type": "integer"
+                },
+                "deposit_months": {
+                    "type": "integer"
+                },
                 "floor": {
                     "type": "integer"
+                },
+                "future_rent": {
+                    "type": "integer"
+                },
+                "future_rent_date": {
+                    "type": "string"
+                },
+                "has_tenant": {
+                    "type": "boolean"
                 },
                 "id": {
                     "type": "integer"
@@ -3335,7 +6154,16 @@
                         "$ref": "#/definitions/meteritem.MeterItemResponse"
                     }
                 },
+                "next_reading_date": {
+                    "type": "string"
+                },
+                "next_rent_date": {
+                    "type": "string"
+                },
                 "price": {
+                    "type": "integer"
+                },
+                "rent_payment_months": {
                     "type": "integer"
                 },
                 "room_no": {
@@ -3473,6 +6301,511 @@
                 }
             }
         },
+        "tenant.Charge": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer"
+                },
+                "due_date": {
+                    "type": "string"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "meter_item_id": {
+                    "type": "integer"
+                },
+                "month_index": {
+                    "type": "integer"
+                },
+                "rates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tenant.Rate"
+                    }
+                },
+                "source_key": {
+                    "type": "string"
+                },
+                "start_date": {
+                    "type": "string"
+                }
+            }
+        },
+        "tenant.CreateCommand": {
+            "type": "object",
+            "properties": {
+                "deposit_amount": {
+                    "type": "integer"
+                },
+                "deposit_months": {
+                    "type": "integer"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "monthly_rent": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "openings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tenant.Opening"
+                    }
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "preview_hash": {
+                    "type": "string"
+                },
+                "remark": {
+                    "type": "string"
+                },
+                "rent_payment_months": {
+                    "type": "integer"
+                },
+                "request_id": {
+                    "type": "string",
+                    "maxLength": 64
+                },
+                "room_id": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "start_date": {
+                    "type": "string"
+                }
+            }
+        },
+        "tenant.Fee": {
+            "type": "object",
+            "properties": {
+                "calc_type": {
+                    "type": "string"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "unit": {
+                    "type": "string"
+                },
+                "unit_price": {
+                    "type": "number"
+                }
+            }
+        },
+        "tenant.Handover": {
+            "type": "object",
+            "properties": {
+                "checkout_date": {
+                    "type": "string"
+                },
+                "current_reading": {
+                    "type": "number"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "meter_item_id": {
+                    "type": "integer"
+                },
+                "reading_time": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "tenant.Month": {
+            "type": "object",
+            "properties": {
+                "charges": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tenant.Charge"
+                    }
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "index": {
+                    "type": "integer"
+                },
+                "next_date": {
+                    "type": "string"
+                },
+                "start_date": {
+                    "type": "string"
+                }
+            }
+        },
+        "tenant.Opening": {
+            "type": "object",
+            "properties": {
+                "meter_item_id": {
+                    "type": "integer"
+                },
+                "reading": {
+                    "type": "number"
+                }
+            }
+        },
+        "tenant.Preview": {
+            "type": "object",
+            "properties": {
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rentbill.Change"
+                    }
+                },
+                "deposit_amount": {
+                    "type": "integer"
+                },
+                "first_total": {
+                    "type": "integer"
+                },
+                "handover": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tenant.Handover"
+                    }
+                },
+                "months": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tenant.Month"
+                    }
+                },
+                "next_reading_date": {
+                    "type": "string"
+                },
+                "next_rent_date": {
+                    "type": "string"
+                },
+                "payment_change_date": {
+                    "type": "string"
+                },
+                "preview_hash": {
+                    "type": "string"
+                },
+                "review_required": {
+                    "type": "boolean"
+                },
+                "term": {
+                    "$ref": "#/definitions/tenant.Term"
+                }
+            }
+        },
+        "tenant.PreviewCommand": {
+            "type": "object",
+            "properties": {
+                "adjust_terms": {
+                    "type": "boolean"
+                },
+                "deposit_amount": {
+                    "type": "integer"
+                },
+                "deposit_months": {
+                    "type": "integer"
+                },
+                "effective_from": {
+                    "type": "string"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "monthly_rent": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "openings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tenant.Opening"
+                    }
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "preview_hash": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "refresh_items": {
+                    "type": "boolean"
+                },
+                "remark": {
+                    "type": "string"
+                },
+                "rent_payment_months": {
+                    "type": "integer"
+                },
+                "request_id": {
+                    "type": "string",
+                    "maxLength": 64
+                },
+                "room_id": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "start_date": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "integer"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "tenant.Rate": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer"
+                },
+                "days": {
+                    "type": "integer"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "full_days": {
+                    "type": "integer"
+                },
+                "monthly": {
+                    "type": "integer"
+                },
+                "to": {
+                    "type": "string"
+                }
+            }
+        },
+        "tenant.RenewCommand": {
+            "type": "object",
+            "required": [
+                "request_id"
+            ],
+            "properties": {
+                "effective_from": {
+                    "type": "string"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "monthly_rent": {
+                    "type": "integer"
+                },
+                "preview_hash": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "refresh_items": {
+                    "type": "boolean"
+                },
+                "rent_payment_months": {
+                    "type": "integer"
+                },
+                "request_id": {
+                    "type": "string",
+                    "maxLength": 64
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 1
+                }
+            }
+        },
+        "tenant.Renewal": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string"
+                },
+                "effective_from": {
+                    "type": "string"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "monthly_rent": {
+                    "type": "integer"
+                },
+                "previous_end_date": {
+                    "type": "string"
+                },
+                "previous_rent": {
+                    "type": "integer"
+                },
+                "rent_payment_months": {
+                    "type": "integer"
+                }
+            }
+        },
+        "tenant.Response": {
+            "type": "object",
+            "properties": {
+                "checkout_date": {
+                    "type": "string"
+                },
+                "checkout_remark": {
+                    "type": "string"
+                },
+                "deposit_amount": {
+                    "type": "integer"
+                },
+                "deposit_months": {
+                    "type": "integer"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "last_rent_date": {
+                    "type": "string"
+                },
+                "monthly_rent": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "next_reading_date": {
+                    "type": "string"
+                },
+                "next_rent_date": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "refund": {
+                    "type": "integer"
+                },
+                "remark": {
+                    "type": "string"
+                },
+                "renewals": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tenant.Renewal"
+                    }
+                },
+                "rent_payment_months": {
+                    "type": "integer"
+                },
+                "room_id": {
+                    "type": "integer"
+                },
+                "room_no": {
+                    "type": "string"
+                },
+                "start_date": {
+                    "type": "string"
+                },
+                "terms": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tenant.Term"
+                    }
+                },
+                "unit_id": {
+                    "type": "integer"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "tenant.Term": {
+            "type": "object",
+            "properties": {
+                "effective_from": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tenant.Fee"
+                    }
+                },
+                "monthly_rent": {
+                    "type": "integer"
+                },
+                "payment_from": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "rent_payment_months": {
+                    "type": "integer"
+                }
+            }
+        },
+        "tenant.UpdateCommand": {
+            "type": "object",
+            "properties": {
+                "deposit_amount": {
+                    "type": "integer"
+                },
+                "deposit_months": {
+                    "type": "integer"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "monthly_rent": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "remark": {
+                    "type": "string"
+                },
+                "rent_payment_months": {
+                    "type": "integer"
+                },
+                "start_date": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 1
+                }
+            }
+        },
         "unit.CreateUnitCommand": {
             "type": "object",
             "required": [
@@ -3543,7 +6876,7 @@
                     "type": "string"
                 },
                 "current_month_received_amount": {
-                    "description": "单位分，按账单月份统计。",
+                    "description": "单位分，按到账月份统计经营收款净额。",
                     "type": "integer"
                 },
                 "default_meter_items": {

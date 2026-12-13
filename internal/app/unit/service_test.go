@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	appcore "github.com/superwhys/rent-manager/internal/app"
 	domainrbac "github.com/superwhys/rent-manager/internal/domain/rbac"
+	domainroom "github.com/superwhys/rent-manager/internal/domain/room"
 	domainunit "github.com/superwhys/rent-manager/internal/domain/unit"
 )
 
@@ -290,3 +292,26 @@ var (
 	_ domainunit.Repository   = (*fakeUnitRepo)(nil)
 	_ domainrbac.IRbacService = (*fakeUnitRbacService)(nil)
 )
+
+func TestUnitMonthlyRentUsesRentedRoomPrices(t *testing.T) {
+	ctx := appcore.SetAccountIDToContext(t.Context(), testAccountID10)
+	service := newUnitTestService()
+	service.repo.(*fakeUnitRepo).seed(&domainunit.Unit{ID: 4, AccountID: testAccountID10})
+	service.roomRepo = &unitListRoomRepo{
+		rented: []*domainroom.Room{{Price: 320010}, {Price: 90005}},
+	}
+	service.rentBillRepo = &unitListRentBillRepo{}
+	service.now = time.Now
+	units, err := service.ListUnits(ctx, &ListUnitsQuery{})
+	if err != nil || len(units) != 1 {
+		t.Fatalf("ListUnits() = %+v, %v", units, err)
+	}
+	if got := units[0].MonthlyRentAmount; got != "4,100.15" {
+		t.Fatalf("monthly rent = %s, want 4,100.15", got)
+	}
+	detail, err := service.GetUnitInfo(ctx, 4)
+	if err != nil || detail.MonthlyRentAmount != units[0].MonthlyRentAmount ||
+		detail.RentedCount != 2 {
+		t.Fatalf("GetUnitInfo() = %+v, %v", detail, err)
+	}
+}

@@ -183,7 +183,7 @@ func TestSaveRoomMonthReadingsUsesLatestPreviousReading(t *testing.T) {
 		RoomID:      11,
 		PeriodMonth: "2026-06",
 		Readings: []MeterReadingInput{
-			{MeterItemID: 1, PreviousReading: &inputPrevious, CurrentReading: 123},
+			{MeterItemID: 1, PreviousReading: &inputPrevious, CurrentReading: new(123.0)},
 		},
 	})
 	if err != nil {
@@ -242,7 +242,7 @@ func TestSaveRoomMonthReadingsRequiresFirstBaseline(t *testing.T) {
 		RoomID:      11,
 		PeriodMonth: "2026-06",
 		Readings: []MeterReadingInput{
-			{MeterItemID: 1, CurrentReading: 123},
+			{MeterItemID: 1, CurrentReading: new(123.0)},
 		},
 	})
 	if !errors.Is(err, domainmeterreading.ErrPreviousReadingRequired) {
@@ -282,7 +282,7 @@ func TestSaveRoomMonthReadingsRejectsUnassignedMeterItem(t *testing.T) {
 		RoomID:      11,
 		PeriodMonth: "2026-06",
 		Readings: []MeterReadingInput{
-			{MeterItemID: 2, PreviousReading: &previous, CurrentReading: 123},
+			{MeterItemID: 2, PreviousReading: &previous, CurrentReading: new(123.0)},
 		},
 	})
 	if !errors.Is(err, domainmeterreading.ErrRoomMeterItemNotAssigned) {
@@ -353,6 +353,7 @@ func (r *fakeMeterReadingRepo) List(
 func (r *fakeMeterReadingRepo) SaveRoomMonth(
 	ctx context.Context,
 	accountID string,
+	unitID int,
 	readings []*domainmeterreading.MeterReading,
 ) ([]*domainmeterreading.MeterReading, error) {
 	r.saved = append([]*domainmeterreading.MeterReading(nil), readings...)
@@ -451,12 +452,13 @@ func (r *fakeRoomRepo) Count(
 func (r *fakeRoomRepo) Update(
 	ctx context.Context,
 	accountID string,
+	originalUnitID int,
 	room *domainroom.Room,
 ) (*domainroom.Room, error) {
 	return room, nil
 }
 
-func (r *fakeRoomRepo) Delete(ctx context.Context, accountID string, id int) error {
+func (r *fakeRoomRepo) Delete(ctx context.Context, accountID string, unitID, id int) error {
 	return nil
 }
 
@@ -534,3 +536,97 @@ var (
 	_ domainunit.Repository         = (*fakeUnitRepo)(nil)
 	_ domainrbac.IRbacService       = (*fakeRbacService)(nil)
 )
+
+func TestSaveRequiresExplicitCurrentReading(t *testing.T) {
+	ctx := appcore.SetAccountIDToContext(t.Context(), testAccountID10)
+	repo := &fakeMeterReadingRepo{}
+	service := &Service{
+		repo: repo,
+		roomRepo: &fakeRoomRepo{
+			byID: map[int]*domainroom.Room{
+				11: {
+					ID:     11,
+					UnitID: 7,
+					MeterItems: []*domainmeteritem.MeterItem{
+						{ID: 1, CalcType: domainmeteritem.CalcTypeDirect},
+					},
+				},
+			},
+		},
+		unitRepo: &fakeUnitRepo{
+			byID: map[int]*domainunit.Unit{7: {ID: 7, AccountID: testAccountID10}},
+		},
+		rbacService: &fakeRbacService{},
+	}
+	cmd := &SaveRoomMonthCommand{
+		RoomID:      11,
+		PeriodMonth: "2026-12",
+		Readings:    []MeterReadingInput{{MeterItemID: 1}},
+	}
+	if _, err := service.SaveRoomMonthReadings(ctx, cmd); err == nil || len(repo.saved) > 0 {
+		t.Fatal("omitted reading treated as zero")
+	}
+	cmd.Readings[0].CurrentReading = new(0.0)
+	if _, err := service.SaveRoomMonthReadings(
+		ctx,
+		cmd,
+	); err != nil || len(repo.saved) != 1 ||
+		repo.saved[0].CurrentReading != 0 {
+		t.Fatalf("explicit zero: %v", err)
+	}
+}
+
+func TestRecordedBaselineEditableOnlyWithoutPreviousMonth(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		hasPrevious bool
+	}{
+		{"首次表底可纠正", false}, {"后续沿用历史读数", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeMeterReadingRepo{listByRoomID: map[int][]*domainmeterreading.MeterReading{
+				11: {
+					{
+						ID:              3,
+						RoomID:          11,
+						MeterItemID:     1,
+						PeriodMonth:     "2026-10",
+						PreviousReading: new(100.0),
+						CurrentReading:  123,
+						UsageAmount:     new(23.0),
+					},
+				},
+			}}
+			if tc.hasPrevious {
+				repo.latestByMeterItemID = map[int]*domainmeterreading.MeterReading{
+					1: {CurrentReading: 100, PeriodMonth: "2026-09"},
+				}
+			}
+			unit := &domainunit.Unit{ID: 7, AccountID: testAccountID10}
+			room := &domainroom.Room{
+				ID:     11,
+				UnitID: unit.ID,
+				MeterItems: []*domainmeteritem.MeterItem{
+					{ID: 1, CalcType: domainmeteritem.CalcTypeDifference},
+				},
+			}
+			s := &Service{
+				repo:        repo,
+				roomRepo:    &fakeRoomRepo{byID: map[int]*domainroom.Room{11: room}},
+				unitRepo:    &fakeUnitRepo{byID: map[int]*domainunit.Unit{7: unit}},
+				rbacService: &fakeRbacService{},
+			}
+			view, err := s.GetRoomMonthReadings(
+				appcore.SetAccountIDToContext(t.Context(), testAccountID10),
+				&RoomMeterReadingsQuery{RoomID: 11, PeriodMonth: "2026-10"},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			line := ToRoomMonthReadingsResponse(view).Readings[0]
+			if line.CanEditBaseline == tc.hasPrevious {
+				t.Fatalf("unexpected baseline availability: %+v", line)
+			}
+		})
+	}
+}

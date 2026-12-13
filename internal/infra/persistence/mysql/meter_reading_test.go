@@ -188,6 +188,7 @@ func TestMeterReadingRepositorySaveRoomMonthTransaction(t *testing.T) {
 	if _, err := repo.SaveRoomMonth(
 		ctx,
 		owner,
+		room.UnitID,
 		[]*domainmeterreading.MeterReading{&updated, &added, &invalid},
 	); !errors.Is(
 		err,
@@ -214,6 +215,7 @@ func TestMeterReadingRepositorySaveRoomMonthTransaction(t *testing.T) {
 	saved, err := repo.SaveRoomMonth(
 		ctx,
 		owner,
+		room.UnitID,
 		[]*domainmeterreading.MeterReading{&updated, &added},
 	)
 	if err != nil || len(saved) != 2 || saved[0].ID != reading.ID ||
@@ -224,6 +226,7 @@ func TestMeterReadingRepositorySaveRoomMonthTransaction(t *testing.T) {
 	if _, err := repo.SaveRoomMonth(
 		ctx,
 		owner,
+		room.UnitID,
 		nil,
 	); !errors.Is(
 		err,
@@ -255,4 +258,63 @@ func createBillingTestRoom(
 		t.Fatal(err)
 	}
 	return room
+}
+
+func TestDifferenceReadingCorrectionsKeepAdjacentUsageConsistent(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	q := query.Use(db)
+	owner := testAccountID("owner")
+	water := createUnitTestMeterItem(t, q, owner, "water")
+	room := createBillingTestRoom(t, db, q, owner, "owned", []int{water.ID})
+	repo := NewMeterReadingRepository(db)
+	save := func(month string, before, current float64) error {
+		usage := current - before
+		_, err := repo.SaveRoomMonth(ctx, owner, room.UnitID, []*domainmeterreading.MeterReading{{
+			RoomID: room.ID, MeterItemID: water.ID, PeriodMonth: month,
+			PreviousReading: &before, CurrentReading: current, UsageAmount: &usage,
+			ReadingTime: time.Now(), Source: domainmeterreading.SourceManual,
+		}})
+		return err
+	}
+	check := func(month string, previous, current, usage float64) {
+		t.Helper()
+		line, err := repo.GetByRoomMeterItemPeriod(ctx, owner, room.ID, water.ID, month)
+		if err != nil || line.PreviousReading == nil || *line.PreviousReading != previous ||
+			line.CurrentReading != current ||
+			line.UsageAmount == nil ||
+			*line.UsageAmount != usage {
+			t.Errorf(
+				"%s expected %v to %v, usage %v; got %+v, %v",
+				month,
+				previous,
+				current,
+				usage,
+				line,
+				err,
+			)
+		}
+	}
+	if err := save("2026-01", 90, 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := save("2026-03", 100, 125); err != nil {
+		t.Fatal(err)
+	}
+	if err := save("2026-01", 90, 110); err != nil {
+		t.Fatal(err)
+	}
+	check("2026-03", 110, 125, 15)
+	if err := save("2026-02", 110, 111); err != nil {
+		t.Fatal(err)
+	}
+	check("2026-03", 111, 125, 14)
+	if err := save("2026-02", 110, 126); err == nil {
+		t.Error("accepted a value above the next reading")
+	}
+	check("2026-02", 110, 111, 1)
+	check("2026-03", 111, 125, 14)
+	if err := save("2026-03", 100, 126); err == nil {
+		t.Error("accepted a stale baseline")
+	}
 }

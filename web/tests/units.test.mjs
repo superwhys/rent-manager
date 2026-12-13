@@ -176,3 +176,41 @@ test('旧账号迟到的成功或失败不能覆盖新账号的楼栋、选择�
     assert.equal(store.error.value, '')
   }
 })
+
+test('首次加载和普通刷新保留页面，权限变更或失效时必须重载汇总数据', async () => {
+  function respond(grants) {
+    globalThis.fetch = async (url) => {
+      assert.equal(url, '/api/roles/access')
+      return Response.json({ code: 0, data: { grants } })
+    }
+  }
+  const subject = { ...unit(7), is_owner: false }
+  respond({ 7: ['rent_bill.view'] })
+  await store.loadAccess()
+  assert.equal(store.can('rent_bill.view', subject), true)
+  assert.equal(store.accessVersion.value, 0)
+  await store.loadAccess()
+  assert.equal(store.accessVersion.value, 0)
+
+  respond({ 7: ['room.view'] })
+  await store.loadAccess()
+  assert.equal(store.can('rent_bill.view', subject), false)
+  assert.equal(store.accessVersion.value, 1)
+  globalThis.fetch = async () => { throw new Error('offline') }
+  await store.loadAccess()
+  assert.equal(store.can('room.view', subject), false)
+  assert.equal(store.accessVersion.value, 2)
+  resetUnits(accountB)
+  assert.equal(store.accessVersion.value, 0)
+})
+
+test('切换账号后，迟到的授权结果不能恢复旧账号的权限', async () => {
+  let resolve
+  globalThis.fetch = () => new Promise((done) => { resolve = done })
+  const stale = store.loadAccess()
+  resetUnits(accountB)
+  resolve(Response.json({ code: 0, data: { grants: { 7: ['tenant.view'] } } }))
+  await stale
+  assert.equal(store.can('tenant.view', { ...unit(7), is_owner: false }), false)
+  assert.equal(store.accessLoading.value, false)
+})

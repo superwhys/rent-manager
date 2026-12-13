@@ -68,6 +68,7 @@ func (s *Service) ListRoomRentBills(
 		}
 	}
 	return s.repo.List(ctx, unit.AccountID, domainrentbill.ListQuery{
+		SummaryOnly: true,
 		RoomID:      room.ID,
 		PeriodMonth: periodMonth,
 		Status:      query.Status,
@@ -103,6 +104,7 @@ func (s *Service) ListUnitRentBills(
 		}
 	}
 	return s.repo.List(ctx, unit.AccountID, domainrentbill.ListQuery{
+		SummaryOnly: true,
 		UnitID:      unit.ID,
 		PeriodMonth: periodMonth,
 		Status:      query.Status,
@@ -147,7 +149,7 @@ func (s *Service) GenerateRoomRentBill(
 	if err != nil {
 		return nil, err
 	}
-	return s.saveGeneratedBills(ctx, unit.AccountID, []*domainrentbill.RentBill{bill})
+	return s.saveGeneratedBills(ctx, unit, []*domainrentbill.RentBill{bill})
 }
 
 // GenerateUnitRentBills 批量生成或刷新单元月度账单。
@@ -200,7 +202,7 @@ func (s *Service) GenerateUnitRentBills(
 		}
 		bills = append(bills, bill)
 	}
-	result, err := s.saveGeneratedBills(ctx, unit.AccountID, bills)
+	result, err := s.saveGeneratedBills(ctx, unit, bills)
 	if err != nil {
 		return nil, err
 	}
@@ -248,11 +250,14 @@ func (s *Service) MarkRentBillPaid(
 	if cmd.PaidAt != nil {
 		paidAt = *cmd.PaidAt
 	}
+	if cmd.ExpectedAmount != nil && *cmd.ExpectedAmount != bill.TotalAmount {
+		return nil, domainrentbill.ErrBillChanged
+	}
 	next := *bill
 	if err := next.MarkPaid(paidAt); err != nil {
 		return nil, err
 	}
-	return s.repo.Update(ctx, unit.AccountID, &next)
+	return s.repo.SetStatus(ctx, unit.AccountID, &next)
 }
 
 // CancelRentBill 取消未支付账单。
@@ -273,6 +278,9 @@ func (s *Service) CancelRentBill(
 	if err != nil {
 		return nil, err
 	}
+	if cmd.ExpectedAmount != nil && *cmd.ExpectedAmount != bill.TotalAmount {
+		return nil, domainrentbill.ErrBillChanged
+	}
 	next := *bill
 	if err := next.Cancel(); err != nil {
 		return nil, err
@@ -280,7 +288,7 @@ func (s *Service) CancelRentBill(
 	if cmd.Remark != nil {
 		next.Remark = normalizeRemark(cmd.Remark)
 	}
-	return s.repo.Update(ctx, unit.AccountID, &next)
+	return s.repo.SetStatus(ctx, unit.AccountID, &next)
 }
 
 func (s *Service) buildGeneratedBill(
@@ -347,6 +355,9 @@ func (s *Service) buildMeterReadingSnapshots(
 		if err != nil {
 			return 0, nil, err
 		}
+		if fee > domainmeteritem.MaxFixedAmount-total {
+			return 0, nil, domainrentbill.ErrInvalidMeterFee
+		}
 		total += fee
 		frozenItem := *item
 		frozenItem.Remark = cloneSnapshotValue(item.Remark)
@@ -403,13 +414,13 @@ func cloneSnapshotValue[T any](value *T) *T {
 
 func (s *Service) saveGeneratedBills(
 	ctx context.Context,
-	accountID string,
+	unit *domainunit.Unit,
 	bills []*domainrentbill.RentBill,
 ) (*GeneratedRentBills, error) {
 	if len(bills) == 0 {
 		return &GeneratedRentBills{}, nil
 	}
-	result, err := s.repo.SaveGeneratedBills(ctx, accountID, bills)
+	result, err := s.repo.SaveGeneratedBills(ctx, unit.AccountID, unit.ID, bills)
 	if err != nil {
 		return nil, err
 	}

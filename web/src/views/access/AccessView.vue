@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import AppDialog from '@/components/common/AppDialog.vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/common/PageHeader.vue'
 import AppIcon from '@/components/common/AppIcon.vue'
@@ -21,15 +23,16 @@ import type {
   UnitGrant,
 } from '@/types/access'
 
-const {
-  units,
-  selectedUnitId,
-  selectedUnit,
-  error: unitsError,
-  loadUnits,
-} = useUnits()
-const { isSuperAdmin } = useSession()
-const activeTab = ref('roles')
+const { units, selectedUnitId, selectedUnit, error: unitsError, loadUnits } = useUnits()
+const { isSuperAdmin, session } = useSession()
+const route = useRoute()
+const router = useRouter()
+function chooseUnit(id?: number) {
+  selectedUnitId.value = id
+  if (route.query.unit_id) void router.replace({ query: { ...route.query, unit_id: id } })
+}
+const activeTab = ref(route.query.grants === '1' ? 'grants' : 'roles')
+const assignRole = ref<Role>()
 const animateTabs = ref(false)
 const roles = ref<Role[]>([])
 const groups = ref<PermissionGroup[]>([])
@@ -68,8 +71,7 @@ async function loadRoles() {
     const result = await accessApi.listRoles()
     if (sequence === rolesRequest && !disposed) roles.value = result
   } catch (error) {
-    if (sequence === rolesRequest && !disposed)
-      rolesError.value = errorMessage(error)
+    if (sequence === rolesRequest && !disposed) rolesError.value = errorMessage(error)
   } finally {
     if (sequence === rolesRequest && !disposed) rolesLoading.value = false
   }
@@ -82,8 +84,7 @@ async function loadGroups() {
     const result = await accessApi.listPermissionGroups()
     if (sequence === groupsRequest && !disposed) groups.value = result
   } catch (error) {
-    if (sequence === groupsRequest && !disposed)
-      groupsError.value = errorMessage(error)
+    if (sequence === groupsRequest && !disposed) groupsError.value = errorMessage(error)
   } finally {
     if (sequence === groupsRequest && !disposed) groupsLoading.value = false
   }
@@ -99,8 +100,7 @@ async function loadPermissions() {
     if (sequence === permissionsRequest && !disposed)
       permissionsError.value = errorMessage(error)
   } finally {
-    if (sequence === permissionsRequest && !disposed)
-      permissionsLoading.value = false
+    if (sequence === permissionsRequest && !disposed) permissionsLoading.value = false
   }
 }
 async function loadGrants() {
@@ -126,8 +126,7 @@ async function loadGrants() {
       grantHasNext.value = result.length > 20
     }
   } catch (error) {
-    if (sequence === grantsRequest && !disposed)
-      grantsError.value = errorMessage(error)
+    if (sequence === grantsRequest && !disposed) grantsError.value = errorMessage(error)
   } finally {
     if (sequence === grantsRequest && !disposed) grantsLoading.value = false
   }
@@ -152,7 +151,7 @@ async function saveRole(id: number | null, value: RoleInput) {
     else await accessApi.createRole(value)
     roleVersion.value++
     ElMessage.success('角色已保存')
-    await loadRoles()
+    await Promise.all([loadRoles(), loadGrants()])
   } catch (error) {
     actionError.value = errorMessage(error)
   } finally {
@@ -175,28 +174,15 @@ async function removeRole() {
     busy.value = false
   }
 }
-async function bindRoleGroups(
-  id: number,
-  ids: number[],
-  action: BindingAction,
-) {
-  if (busy.value || !ids.length) return
-  busy.value = true
-  actionError.value = ''
-  try {
-    await accessApi.changeRoleGroups(id, ids, action)
-    roleVersion.value++
-    ElMessage.success(
-      action === 'add' ? '所选权限组已添加' : '所选权限组已移除',
-    )
-    await loadRoles()
-    if (rolesError.value) ElMessage.warning('权限组已调整，角色列表刷新失败，请重试')
-  } catch (error) {
-    actionError.value = errorMessage(error)
-  } finally {
-    busy.value = false
+function startGrant(role: Role) {
+  if (!units.value.some((unit) => unit.is_owner)) {
+    ElMessage.info('请先添加自己的房源，再分配角色')
+    return
   }
+  activeTab.value = 'grants'
+  assignRole.value = role
 }
+
 async function createGroup(value: PermissionGroupInput) {
   if (busy.value || !value.code.trim() || !value.name.trim()) return
   busy.value = true
@@ -212,11 +198,7 @@ async function createGroup(value: PermissionGroupInput) {
     busy.value = false
   }
 }
-async function bindGroupPermissions(
-  id: number,
-  codes: string[],
-  action: BindingAction,
-) {
+async function bindGroupPermissions(id: number, codes: string[], action: BindingAction) {
   if (busy.value || !codes.length) return
   busy.value = true
   actionError.value = ''
@@ -232,12 +214,11 @@ async function bindGroupPermissions(
     busy.value = false
   }
 }
-async function grant(accountId: string, roleIds: number[]) {
-  const unitId = selectedUnitId.value
+async function grant(unitId: number, accountId: string, roleIds: number[]) {
   if (
     busy.value ||
     !unitId ||
-    !selectedUnit.value?.is_owner ||
+    !units.value.some((unit) => unit.id === unitId && unit.is_owner) ||
     !isAccountId(accountId) ||
     !roleIds.length
   )
@@ -248,7 +229,11 @@ async function grant(accountId: string, roleIds: number[]) {
     await accessApi.grantUnitRoles(unitId, accountId, roleIds)
     grantVersion.value++
     ElMessage.success('协作授权已添加')
-    await loadGrants()
+    grantOffset.value = 0
+    grantStatusFilter.value = 'active'
+    grantAccountFilter.value = ''
+    if (unitId === selectedUnitId.value) await loadGrants()
+    else chooseUnit(unitId)
   } catch (error) {
     actionError.value = errorMessage(error)
   } finally {
@@ -267,11 +252,10 @@ async function revoke() {
   busy.value = true
   actionError.value = ''
   try {
-    await accessApi.revokeUnitRoles(target.unit_id, target.account_id, [
-      target.role_id,
-    ])
+    await accessApi.revokeUnitRoles(target.unit_id, target.account_id, [target.role_id])
     revokingGrant.value = null
     ElMessage.success('协作授权已撤销')
+    if (grants.value.length === 1) grantOffset.value = Math.max(0, grantOffset.value - 20)
     await loadGrants()
   } catch (error) {
     actionError.value = errorMessage(error)
@@ -298,11 +282,7 @@ function selectTab(tab: string, event: MouseEvent) {
   activeTab.value = tab
 }
 function navigateTabs(event: KeyboardEvent) {
-  if (
-    busy.value ||
-    !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
-  )
-    return
+  if (busy.value || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
   const tabs = ['roles', 'grants', 'catalog']
   const index = tabs.indexOf(activeTab.value)
   const next =
@@ -310,8 +290,7 @@ function navigateTabs(event: KeyboardEvent) {
       ? 0
       : event.key === 'End'
         ? 2
-        : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) %
-          tabs.length
+        : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length
   event.preventDefault()
   animateTabs.value = false
   activeTab.value = tabs[next] ?? 'roles'
@@ -330,11 +309,15 @@ watch(selectedUnitId, () => {
 watch(activeTab, () => {
   actionError.value = ''
 })
-onMounted(() => {
+function reloadRoleOptions() {
   void loadRoles()
   void loadGroups()
+}
+
+onMounted(() => {
+  reloadRoleOptions()
   void loadPermissions()
-  void initializeUnits()
+  void loadGrants()
 })
 onUnmounted(() => {
   disposed = true
@@ -343,7 +326,7 @@ onUnmounted(() => {
 
 <template>
   <div class="access-view">
-    <PageHeader title="协作与权限" description="让合适的人，访问合适的空间。">
+    <PageHeader title="角色与授权">
       <template v-if="isSuperAdmin" #actions>
         <span class="badge" title="当前账号可管理全局权限目录">
           <AppIcon name="shield" :size="15" />
@@ -351,23 +334,7 @@ onUnmounted(() => {
         </span>
       </template>
     </PageHeader>
-    <div class="access-summary">
-      <span class="summary-mark" aria-hidden="true"
-        ><AppIcon name="shield" :size="24"
-      /></span>
-      <div>
-        <strong>清晰的边界，安心的协作</strong>
-        <p>
-          自己的单元默认拥有完整访问权限。通过角色与权限组，为协作者分配工作范围。
-        </p>
-      </div>
-    </div>
-    <div
-      class="segmented-control"
-      role="tablist"
-      aria-label="权限管理区域"
-      @keydown="navigateTabs"
-    >
+    <div class="segmented" role="tablist" aria-label="权限管理区域" @keydown="navigateTabs">
       <button
         id="roles-tab"
         role="tab"
@@ -390,7 +357,7 @@ onUnmounted(() => {
         :disabled="busy"
         @click="selectTab('grants', $event)"
       >
-        单元协作
+        房源授权
       </button>
       <button
         id="catalog-tab"
@@ -418,14 +385,14 @@ onUnmounted(() => {
       <RolesPanel
         :roles="roles"
         :groups="groups"
-        :loading="rolesLoading"
-        :error="rolesError"
+        :loading="rolesLoading || groupsLoading"
+        :error="rolesError || groupsError"
         :busy="busy"
         :action-error="actionError"
         :saved-version="roleVersion"
-        @retry="loadRoles"
+        @retry="reloadRoleOptions"
         @save="saveRole"
-        @bind="bindRoleGroups"
+        @assign="startGrant"
         @remove="
           (role) => {
             actionError = ''
@@ -434,10 +401,6 @@ onUnmounted(() => {
         "
         @clear-error="actionError = ''"
       />
-      <p v-if="groupsError" class="catalog-error" role="alert">
-        权限组暂时无法加载：{{ groupsError }}
-        <button class="btn btn-secondary" @click="loadGroups">重试</button>
-      </p>
     </div>
     <div
       v-show="activeTab === 'grants'"
@@ -450,6 +413,10 @@ onUnmounted(() => {
       aria-labelledby="grants-tab"
     >
       <UnitGrantsPanel
+        :assign-role="assignRole"
+        :groups="groups"
+        :owner-id="session?.account.ID"
+        @assigned="assignRole = undefined"
         :units="units"
         :unit-id="selectedUnitId"
         :roles="roles"
@@ -461,7 +428,7 @@ onUnmounted(() => {
         :saved-version="grantVersion"
         :offset="grantOffset"
         :has-next="grantHasNext"
-        @select-unit="(id) => (selectedUnitId = id)"
+        @select-unit="chooseUnit"
         @retry="initializeUnits"
         @filter="filterGrants"
         @page="changePage"
@@ -486,7 +453,8 @@ onUnmounted(() => {
       aria-labelledby="catalog-tab"
     >
       <PermissionCatalog
-        :groups="groups"
+        :admin="isSuperAdmin"
+        :groups="groups.filter((group) => !group.builtin)"
         :permissions="permissions"
         :groups-loading="groupsLoading"
         :groups-error="groupsError"
@@ -503,7 +471,7 @@ onUnmounted(() => {
       />
     </div>
 
-    <el-dialog
+    <AppDialog
       :model-value="!!deletingRole || !!revokingGrant"
       :title="deletingRole ? '删除角色' : '撤销协作授权'"
       width="460px"
@@ -522,20 +490,16 @@ onUnmounted(() => {
       <p v-if="deletingRole">
         确认删除“{{ deletingRole.name }}”？使用此角色的协作者将失去对应权限。
       </p>
-      <p v-else>
-        撤销后，该账号将失去“{{
+      <p v-else-if="revokingGrant">
+        撤销后，账号 {{ revokingGrant?.account_id }} 将失去“{{
           revokingGrant?.role?.name ?? `角色 #${revokingGrant?.role_id}`
-        }}”在此单元的访问权限。
+        }}”在此房源的访问权限。
       </p>
       <p v-if="actionError" class="form-error" role="alert">
         {{ actionError }}
       </p>
       <template #footer>
-        <button
-          class="btn btn-secondary"
-          :disabled="busy"
-          @click="closeConfirmation"
-        >
+        <button class="btn btn-secondary" :disabled="busy" @click="closeConfirmation">
           取消
         </button>
         <button
@@ -546,14 +510,16 @@ onUnmounted(() => {
           {{ busy ? '正在处理…' : '确认' }}
         </button>
       </template>
-    </el-dialog>
+    </AppDialog>
   </div>
 </template>
 
 <style scoped>
 .access-view {
-  display: grid;
-  gap: 1.5rem;
+  min-width: 0;
+}
+.segmented {
+  margin-bottom: 1.4rem;
 }
 .access-panel {
   min-width: 0;
@@ -566,92 +532,7 @@ onUnmounted(() => {
     opacity: 0;
   }
 }
-.access-summary {
-  display: flex;
-  align-items: center;
-  gap: 1.1rem;
-  padding: 1.5rem 1.75rem;
-  background: linear-gradient(120deg, var(--accent-soft), #f8fafc);
-  border-radius: 1.25rem;
-}
-.summary-mark {
-  display: grid;
-  place-items: center;
-  width: 3rem;
-  height: 3rem;
-  border-radius: 1rem;
-  background: white;
-  color: var(--accent);
-  font-size: 1.75rem;
-  flex: 0 0 auto;
-}
-.access-summary strong {
-  font-size: 1rem;
-  font-weight: 600;
-}
-.access-summary p {
-  margin: 0.4rem 0 0;
-  color: var(--text-secondary, #68717d);
-  font-size: 0.86rem;
-  line-height: 1.65;
-}
-.segmented-control {
-  display: flex;
-  gap: 0.25rem;
-  padding: 0.3rem;
-  border-radius: 0.85rem;
-  background: var(--surface-secondary, #eceef1);
-  width: fit-content;
-  max-width: 100%;
-}
-.segmented-control button {
-  border: 0;
-  background: none;
-  border-radius: 0.6rem;
-  padding: 0.65rem 1.25rem;
-  color: var(--text-secondary, #68717d);
-  font: inherit;
-  font-size: 0.87rem;
-  cursor: pointer;
-}
-.segmented-control button.active {
-  background: var(--surface, white);
-  color: var(--text-primary);
-  box-shadow: 0 2px 6px #0000000c;
-}
-.segmented-control button:active {
-  transform: scale(0.97);
-}
-.form-error,
-.catalog-error {
-  color: var(--danger);
-  font-size: 0.875rem;
-}
-.catalog-error {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  flex-wrap: wrap;
-}
-@media (max-width: 640px) {
-  .access-summary {
-    padding: 1.25rem;
-    align-items: flex-start;
-  }
-  .summary-mark {
-    display: none;
-  }
-  .segmented-control {
-    width: 100%;
-  }
-  .segmented-control button {
-    flex: 1;
-    padding: 0.65rem 0.6rem;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .access-panel-animated {
-    transition-duration: 100ms !important;
-  }
+p {
+  overflow-wrap: anywhere;
 }
 </style>

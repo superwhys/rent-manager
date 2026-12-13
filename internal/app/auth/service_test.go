@@ -450,3 +450,91 @@ func TestUpdateAccountRequiresIdentityAndPreservesRepositoryError(t *testing.T) 
 		t.Fatalf("failed update changed account: %+v, %v", stored, err)
 	}
 }
+
+func TestResetPasswordRequiresProofAndRevokesOldSessions(t *testing.T) {
+	f := newAuthFixture(t)
+	original := f.register(t)
+	ctx := t.Context()
+	email := original.Account.Email
+	code := f.sendCode(t, email)
+	const password = "  new-password  "
+	reset := func(value string) (*authkit.LoginResult, error) {
+		return f.service.ResetPassword(
+			ctx,
+			appauth.RegisterRequest{Email: email, Code: value, Password: password},
+			"192.0.2.8",
+		)
+	}
+	wrong := "123456"
+	if wrong == code {
+		wrong = "123457"
+	}
+	if _, err := reset(wrong); !errors.Is(err, authkit.ErrChallengeMismatch) {
+		t.Fatalf("invalid proof: %v", err)
+	}
+	if _, err := f.service.AuthenticateSession(ctx, original.Token); err != nil {
+		t.Fatal(err)
+	}
+	login, err := reset(code)
+	if err != nil || login.Created || login.Account.ID != original.Account.ID {
+		t.Fatalf("reset failed: %v", err)
+	}
+	if _, err := f.service.AuthenticateSession(
+		ctx,
+		original.Token,
+	); !errors.Is(
+		err,
+		authkit.ErrUnauthorized,
+	) {
+		t.Fatalf("old token: %v", err)
+	}
+	if _, err := f.service.AuthenticateSession(ctx, login.Token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reset(code); err == nil {
+		t.Fatal("reused proof")
+	}
+	for _, tc := range []struct {
+		name     string
+		password string
+		ok       bool
+	}{
+		{"原密码", "  original-password  ", false},
+		{"去掉首尾空格", strings.TrimSpace(password), false},
+		{"新密码", password, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := f.service.LoginPassword(
+				ctx,
+				authkit.PasswordLoginInput{
+					Identifier: email,
+					Password:   tc.password,
+					IP:         "192.0.2.8",
+				},
+			)
+			if (err == nil) != tc.ok {
+				t.Fatalf("password outcome: %v", err)
+			}
+		})
+	}
+}
+
+func TestResetPasswordCannotRegister(t *testing.T) {
+	f := newAuthFixture(t)
+	const email = "absent@example.com"
+	code := f.sendCode(t, email)
+	_, err := f.service.ResetPassword(
+		t.Context(),
+		appauth.RegisterRequest{Email: email, Code: code, Password: "valid-password"},
+		"192.0.2.8",
+	)
+	if !errors.Is(err, authkit.ErrRegistrationDenied) {
+		t.Fatalf("unknown account: %v", err)
+	}
+	if _, err := f.service.LoginPassword(
+		t.Context(),
+		authkit.PasswordLoginInput{Identifier: email, Password: "valid-password", IP: "192.0.2.8"},
+	); err == nil {
+		t.Fatal("created credential")
+	}
+}

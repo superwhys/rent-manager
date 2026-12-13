@@ -2,6 +2,8 @@ package room
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	appcore "github.com/superwhys/rent-manager/internal/app"
 	domainrbac "github.com/superwhys/rent-manager/internal/domain/rbac"
@@ -114,7 +116,23 @@ func (s *Service) ListRoomsInUnit(
 		roomTypeID = *query.RoomTypeID
 	}
 
+	includeDeposit := accountID == unit.AccountID
+	if !includeDeposit {
+		err = s.rbacService.RequireUnitPermission(
+			ctx,
+			accountID,
+			unit.ID,
+			domainrbac.PermissionTenantView,
+		)
+		if err != nil && !errors.Is(err, domainrbac.ErrForbidden) &&
+			!errors.Is(err, domainrbac.ErrUnitNotInAccount) {
+			return nil, err
+		}
+		includeDeposit = err == nil
+	}
 	return s.repo.List(ctx, unit.AccountID, domainroom.ListQuery{
+		IncludeDeposit: includeDeposit,
+		RoomNo:         strings.TrimSpace(query.RoomNo), IncludeTenancy: true,
 		UnitID:     query.UnitID,
 		RoomTypeID: roomTypeID,
 		IsActive:   query.IsActive,
@@ -182,6 +200,9 @@ func (s *Service) UpdateRoom(
 		next.RoomTypeID = *cmd.RoomTypeID
 	}
 	if cmd.IsActive != nil {
+		if *cmd.IsActive != existing.IsActive {
+			return nil, domainroom.ErrHasTenant
+		}
 		next.IsActive = *cmd.IsActive
 	}
 	if cmd.MeterItemIDs != nil {
@@ -200,7 +221,7 @@ func (s *Service) UpdateRoom(
 	}); err != nil {
 		return nil, err
 	}
-	return s.repo.Update(ctx, unit.AccountID, &next)
+	return s.repo.Update(ctx, unit.AccountID, existing.UnitID, &next)
 }
 
 // DeleteRoom 删除当前账号可管理的房间。
@@ -225,7 +246,7 @@ func (s *Service) DeleteRoom(ctx context.Context, roomID int) error {
 		return err
 	}
 
-	return s.repo.Delete(ctx, unit.AccountID, roomID)
+	return s.repo.Delete(ctx, unit.AccountID, unit.ID, roomID)
 }
 
 // requireUnitPermission 校验当前账号对单元的权限。
