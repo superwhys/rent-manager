@@ -4,7 +4,7 @@ import { useUnits } from '@/stores/units'
 import { getReport } from '@/api/home'
 import { currentMonth, errorMessage, formatMoney, validMonth } from '@/utils/format'
 import CashReport from '@/components/reports/CashReport.vue'
-import { cashEntries, downloadCSV, cashCSV, reportCSV, totals } from '@/utils/reports'
+import { downloadCSV, reportCSV, totals } from '@/utils/reports'
 import type { Report } from '@/types/home'
 import PageHeader from '@/components/common/PageHeader.vue'
 import AsyncState from '@/components/common/AsyncState.vue'
@@ -12,10 +12,6 @@ import AppIcon from '@/components/common/AppIcon.vue'
 
 const { units, can, accessVersion } = useUnits()
 const options = computed(() => units.value.filter((unit) => can('rent_bill.view', unit)))
-const cash = shallowRef(false)
-const period = shallowRef('')
-const channel = shallowRef('')
-const operator = shallowRef('')
 const unitID = shallowRef(0)
 const end = shallowRef(currentMonth())
 const report = shallowRef<Report>()
@@ -60,7 +56,6 @@ async function loadReport(exportCSV = false) {
 watch(
   [unitID, end, accessVersion],
   () => {
-    period.value = channel.value = operator.value = ''
     void loadReport()
   },
   { immediate: true },
@@ -70,13 +65,8 @@ onBeforeUnmount(() => pending?.abort())
 function download() {
   const current = report.value
   if (!current) return
-  const content = cash.value
-    ? cashCSV(
-        cashEntries(current.cash ?? [], period.value, channel.value, operator.value),
-        !!current.deposit_units,
-      )
-    : reportCSV(current.months)
-  const name = `租序-${cash.value ? '到账流水' : '收缴进度'}-${unitID.value ? '房源' + unitID.value : '全部房源'}-${cash.value && period.value ? period.value : end.value}.csv`
+  const content = reportCSV(current.months, !!current.deposit_units)
+  const name = `租序-收缴进度-${unitID.value ? '房源' + unitID.value : '全部房源'}-${end.value}.csv`
   downloadCSV(name, content)
 }
 </script>
@@ -90,15 +80,11 @@ function download() {
         :disabled="loading"
         @click="loadReport(true)"
       >
-        <AppIcon name="download" :size="17" />导出{{ cash ? '所选流水' : '收缴' }} CSV
+        <AppIcon name="download" :size="17" />导出收缴 CSV
       </button>
     </template>
   </PageHeader>
   <div class="toolbar report-filters">
-    <div class="segmented">
-      <button :aria-pressed="!cash" @click="cash = false">收缴进度</button>
-      <button :aria-pressed="cash" @click="cash = true">到账流水</button>
-    </div>
     <el-select v-model="unitID" aria-label="报表房源" filterable>
       <el-option label="全部可见房源" :value="0" />
       <el-option v-for="unit in options" :key="unit.id" :value="unit.id" :label="unit.name" />
@@ -113,9 +99,7 @@ function download() {
       aria-label="截止月份"
       popper-class="rent-date-picker"
     />
-    <span class="hint">{{
-      cash ? '按到账日汇总最近 12 个月。' : '按计划结算日汇总，含押金抵账，不含取消单。'
-    }}</span>
+    <span class="hint">按计划结算日汇总，含押金抵账，不含取消单。</span>
   </div>
   <AsyncState
     :loading="loading"
@@ -126,14 +110,7 @@ function download() {
     empty-description="添加自己的房源，或请房东授予账单查看权限。"
     @retry="loadReport()"
   >
-    <CashReport
-      v-if="cash && report"
-      :report="report"
-      v-model:period="period"
-      v-model:channel="channel"
-      v-model:operator="operator"
-    />
-    <div v-else-if="report && active" class="stack">
+    <div v-if="report && active" class="stack">
       <section class="panel">
         <div class="section-heading">
           <h2>近 12 个月收缴进度</h2>
@@ -198,12 +175,13 @@ function download() {
           </dl>
         </div>
       </section>
+      <CashReport :month="active" :show-deposit="!!report.deposit_units" />
       <section class="panel">
         <h2>月度明细</h2>
         <p class="hint">
           {{ active.period_month }} · 应出未出 {{ active.unissued }} 户（可计
-          {{ formatMoney(active.expected) }}，缺表部分另计） · 已逾期
-          {{ formatMoney(active.overdue) }} · 多收待退 {{ formatMoney(active.credit) }}
+          {{ formatMoney(active.expected) }}，缺表部分另计） · 多收待退
+          {{ formatMoney(active.credit) }}
         </p>
         <table>
           <thead>

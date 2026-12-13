@@ -475,7 +475,7 @@ const docTemplate = `{
                 "tags": [
                     "home"
                 ],
-                "summary": "按账期统计最近十二个月的应收、实收、待收和费用构成",
+                "summary": "最近十二个月收缴进度、净到账和押金收退汇总",
                 "parameters": [
                     {
                         "type": "integer",
@@ -513,7 +513,7 @@ const docTemplate = `{
                 "tags": [
                     "home"
                 ],
-                "summary": "查看全部租约待办和逾期明细",
+                "summary": "查看租约待办，collect 包含往月及已退租账单待收",
                 "parameters": [
                     {
                         "enum": [
@@ -799,6 +799,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "传入 bill_id 将退款限定在该账单的实收范围内，押金不参与退款。",
                 "consumes": [
                     "application/json"
                 ],
@@ -889,7 +890,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "meter_readings 和 fixed_items 为生成账单时的冻结明细，历史无快照时为 null，新账单无对应项目时为 []。fixed_items 包含 meter_item_id、code、amount（分），只需 rent_bill.view 权限。",
+                "description": "有管理权限且原单可重新生成时返回 regeneration，含预览金额和确认用摘要。\nmeter_readings 和 fixed_items 为生成账单时的冻结明细，历史无快照时为 null，新账单无对应项目时为 []。fixed_items 包含 meter_item_id、code、amount（分），只需 rent_bill.view 权限。",
                 "produces": [
                     "application/json"
                 ],
@@ -1078,6 +1079,51 @@ const docTemplate = `{
                     },
                     {
                         "description": "记录已通知日期和付款截止日，金额单位为分",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/billing.BillAction"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ginutils.Ret-rentbill_Result"
+                        }
+                    }
+                }
+            }
+        },
+        "/rent-bills/{rent_bill_id}/regenerate": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "rent_bill"
+                ],
+                "summary": "按详情预览原子替换无资金记录的账单",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "rent_bill_id",
+                        "name": "rent_bill_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "请求号、原单版本及详情中 regeneration.preview_hash",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2330,6 +2376,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "服务端以确认时间记账，无需提交渠道和到账时间。账单分配可省略费用项，押金分配仅房东可用。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2339,7 +2386,7 @@ const docTemplate = `{
                 "tags": [
                     "rent_bill"
                 ],
-                "summary": "登记分笔收款、分配或押金处理",
+                "summary": "登记收款或处理押金",
                 "parameters": [
                     {
                         "type": "integer",
@@ -2778,7 +2825,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "租客姓名和联系电话均为选填，可在入住后补录。",
+                "description": "姓名和电话选填。collect_on_check_in 为 true 时按预览合计登记收款，押金单独记账且仅限房东收取。默认仅开单。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2788,7 +2835,7 @@ const docTemplate = `{
                 "tags": [
                     "tenant"
                 ],
-                "summary": "登记入住并同步房态",
+                "summary": "登记入住并生成首期账单",
                 "parameters": [
                     {
                         "type": "integer",
@@ -3485,9 +3532,6 @@ const docTemplate = `{
                 "checkout_date"
             ],
             "properties": {
-                "channel": {
-                    "type": "string"
-                },
                 "checkout_date": {
                     "type": "string"
                 },
@@ -3778,12 +3822,6 @@ const docTemplate = `{
                 "amount": {
                     "type": "integer"
                 },
-                "channel": {
-                    "type": "string"
-                },
-                "occurred_at": {
-                    "type": "string"
-                },
                 "reason": {
                     "type": "string",
                     "maxLength": 255
@@ -3817,6 +3855,10 @@ const docTemplate = `{
             "properties": {
                 "amount": {
                     "type": "integer"
+                },
+                "bill_id": {
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "reason": {
                     "type": "string",
@@ -4586,44 +4628,6 @@ const docTemplate = `{
                 }
             }
         },
-        "home.CashEntry": {
-            "type": "object",
-            "properties": {
-                "actor_id": {
-                    "type": "string"
-                },
-                "channel": {
-                    "type": "string"
-                },
-                "date": {
-                    "type": "string"
-                },
-                "deposit": {
-                    "type": "integer"
-                },
-                "id": {
-                    "type": "integer"
-                },
-                "income": {
-                    "type": "integer"
-                },
-                "room_id": {
-                    "type": "integer"
-                },
-                "room_no": {
-                    "type": "string"
-                },
-                "tenant_id": {
-                    "type": "integer"
-                },
-                "unit_id": {
-                    "type": "integer"
-                },
-                "unit_name": {
-                    "type": "string"
-                }
-            }
-        },
         "home.LeaseAlert": {
             "type": "object",
             "properties": {
@@ -4668,9 +4672,6 @@ const docTemplate = `{
                 "net_income": {
                     "type": "integer"
                 },
-                "overdue": {
-                    "type": "integer"
-                },
                 "paid_count": {
                     "type": "integer"
                 },
@@ -4697,12 +4698,6 @@ const docTemplate = `{
         "home.Report": {
             "type": "object",
             "properties": {
-                "cash": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/home.CashEntry"
-                    }
-                },
                 "deposit_units": {
                     "type": "integer"
                 },
@@ -4817,9 +4812,6 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
-                "overdue_days": {
-                    "type": "integer"
-                },
                 "phone": {
                     "type": "string"
                 },
@@ -4855,19 +4847,16 @@ const docTemplate = `{
                 "lease_count": {
                     "type": "integer"
                 },
-                "longest": {
-                    "type": "integer"
-                },
                 "missing": {
                     "type": "integer"
                 },
-                "overdue": {
+                "outstanding": {
                     "type": "integer"
                 },
-                "overdue_count": {
+                "outstanding_count": {
                     "type": "integer"
                 },
-                "overdue_leases": {
+                "outstanding_leases": {
                     "type": "integer"
                 },
                 "pending_count": {
@@ -5693,6 +5682,17 @@ const docTemplate = `{
                 }
             }
         },
+        "rentbill.RegenerationPreview": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer"
+                },
+                "preview_hash": {
+                    "type": "string"
+                }
+            }
+        },
         "rentbill.RentBillDetailResponse": {
             "type": "object",
             "properties": {
@@ -5780,6 +5780,9 @@ const docTemplate = `{
                 "period_month": {
                     "type": "string"
                 },
+                "regeneration": {
+                    "$ref": "#/definitions/rentbill.RegenerationPreview"
+                },
                 "remark": {
                     "type": "string"
                 },
@@ -5811,6 +5814,9 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "total_amount": {
+                    "type": "integer"
+                },
+                "unit_id": {
                     "type": "integer"
                 },
                 "updated_at": {
@@ -6349,6 +6355,9 @@ const docTemplate = `{
         "tenant.CreateCommand": {
             "type": "object",
             "properties": {
+                "collect_on_check_in": {
+                    "type": "boolean"
+                },
                 "deposit_amount": {
                     "type": "integer"
                 },
@@ -6369,6 +6378,10 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/tenant.Opening"
                     }
+                },
+                "payment_remark": {
+                    "type": "string",
+                    "maxLength": 255
                 },
                 "phone": {
                     "type": "string"
@@ -6525,6 +6538,9 @@ const docTemplate = `{
                 "adjust_terms": {
                     "type": "boolean"
                 },
+                "collect_on_check_in": {
+                    "type": "boolean"
+                },
                 "deposit_amount": {
                     "type": "integer"
                 },
@@ -6548,6 +6564,10 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/tenant.Opening"
                     }
+                },
+                "payment_remark": {
+                    "type": "string",
+                    "maxLength": 255
                 },
                 "phone": {
                     "type": "string"

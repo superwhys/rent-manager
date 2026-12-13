@@ -2,12 +2,10 @@ package home
 
 import (
 	"context"
-	"sort"
 	"time"
 
 	domainrbac "github.com/superwhys/rent-manager/internal/domain/rbac"
 	domainrentbill "github.com/superwhys/rent-manager/internal/domain/rentbill"
-	domainunit "github.com/superwhys/rent-manager/internal/domain/unit"
 )
 
 func newReport(end time.Time) Report {
@@ -28,13 +26,7 @@ func (r *Report) month(period string) *Month {
 	return nil
 }
 
-func (r *Report) addBook(
-	u *domainunit.Unit,
-	b *domainrentbill.Book,
-	today string,
-	view visibility,
-	detail bool,
-) {
+func (r *Report) addBook(b *domainrentbill.Book, view visibility) {
 	for _, v := range b.Bills {
 		m := r.month(v.PeriodMonth)
 		if m == nil || v.Status == domainrentbill.StatusCancelled {
@@ -46,9 +38,6 @@ func (r *Report) addBook(
 			m.UnpaidCount++
 		} else {
 			m.PaidCount++
-		}
-		if v.DaysOverdue(today) > 0 {
-			m.Overdue += v.Balance()
 		}
 		m.Credit += v.Credit()
 		m.BaseRent += v.BaseRent
@@ -82,24 +71,6 @@ func (r *Report) addBook(
 		m.NetIncome += cash
 		m.DepositIn += max(0, deposit)
 		m.DepositOut += max(0, -deposit)
-		if detail {
-			row := CashEntry{
-				ID:       p.ID,
-				UnitID:   u.ID,
-				UnitName: u.Name,
-				RoomID:   b.Lease.RoomID,
-				TenantID: b.Lease.ID,
-				Date:     at.Format(time.RFC3339),
-				Channel:  p.Channel,
-				Income:   cash,
-				Deposit:  deposit,
-				ActorID:  p.ActorID,
-			}
-			if view.rooms {
-				row.RoomNo = b.Lease.RoomNo
-			}
-			r.Cash = append(r.Cash, row)
-		}
 	}
 }
 
@@ -119,9 +90,5 @@ func (s *Service) GetReport(ctx context.Context, q *ReportQuery) (*Report, error
 	if q.UnitID != 0 && summary.Report.UnitCount == 0 {
 		return nil, domainrbac.ErrForbidden
 	}
-	sort.SliceStable(
-		summary.Report.Cash,
-		func(i, j int) bool { return summary.Report.Cash[i].Date > summary.Report.Cash[j].Date },
-	)
 	return &summary.Report, nil
 }

@@ -80,9 +80,10 @@ export function correctPayment(
   revision: string,
   reason: string,
   amount?: number,
+  billID?: number,
 ) {
   return request(`/payments/${id}/${action}`, {
     method: 'POST',
-    body: { request_id: requestID, revision, reason, amount },
+    body: { request_id: requestID, revision, reason, amount, bill_id: billID },
   })
 }

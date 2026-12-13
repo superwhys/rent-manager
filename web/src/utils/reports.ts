@@ -1,5 +1,5 @@
 import type { Settlement } from '@/types/bills'
-import type { MonthlyTotals, CashEntry } from '@/types/home'
+import type { MonthlyTotals } from '@/types/home'
 
 export function totals(months: MonthlyTotals[]) {
   return months.reduce(
@@ -24,9 +24,10 @@ export function totals(months: MonthlyTotals[]) {
   )
 }
 
-export function reportCSV(months: MonthlyTotals[]) {
+export function reportCSV(months: MonthlyTotals[], showDeposit = false) {
   const header =
-    '账单月份,基础租金（元）,抄表费（元）,固定费（元）,应收（元）,已结算（元）,待收（元）,结清笔数,待收笔数,逾期（元）,多收待处理（元）,未出户数,可计未出金额（元，不含缺读数项）'
+    '账单月份,基础租金（元）,抄表费（元）,固定费（元）,应收（元）,已结算（元）,待收（元）,结清笔数,待收笔数,多收待处理（元）,未出户数,可计未出金额（元，不含缺读数项）,当月实收（元）,当月退款（元）,当月净到账（元）' +
+    (showDeposit ? ',当月收押（元）,当月退押（元）' : '')
   const rows = months.map((m) => {
     const amounts = [
       m.base_rent,
@@ -41,10 +42,13 @@ export function reportCSV(months: MonthlyTotals[]) {
       ...amounts.map((value) => (value / 100).toFixed(2)),
       m.paid_count,
       m.unpaid_count,
-      decimal(m.overdue),
       decimal(m.credit),
       m.unissued ?? 0,
       decimal(m.expected),
+      decimal(m.income),
+      decimal(m.refunded),
+      decimal(m.net_income),
+      ...(showDeposit ? [decimal(m.deposit_in), decimal(m.deposit_out)] : []),
     ].join(',')
   })
   return '\uFEFF' + [header, ...rows].join('\r\n')
@@ -55,43 +59,8 @@ function csvText(raw: string) {
   return '"' + value.replace(/"/g, '""') + '"'
 }
 
-export function cashCSV(rows: CashEntry[], showDeposit = true) {
-  const header =
-    '流水号,发生时间,房源,房间,租约,渠道,经营净到账（元）' +
-    (showDeposit ? ',押金收退（元）,合计（元）' : '') +
-    ',登记人'
-  return (
-    '\uFEFF' +
-    [
-      header,
-      ...rows.map((r) =>
-        [
-          r.id,
-          r.date,
-          csvText(r.unit_name),
-          csvText(r.room_no ?? '#' + r.room_id),
-          r.tenant_id,
-          r.channel,
-          decimal(r.income),
-          ...(showDeposit ? [decimal(r.deposit), decimal(r.income + r.deposit)] : []),
-          csvText(r.actor_id),
-        ].join(','),
-      ),
-    ].join('\r\n')
-  )
-}
-
 function decimal(value = 0) {
   return (value / 100).toFixed(2)
-}
-
-export function cashEntries(rows: CashEntry[], period: string, channel: string, operator: string) {
-  return rows.filter(
-    (r) =>
-      (!period || r.date.startsWith(period)) &&
-      (!channel || r.channel === channel) &&
-      (!operator || operator === r.actor_id),
-  )
 }
 
 export function settlementCSV(tenantId: number, s: Settlement) {
@@ -140,7 +109,6 @@ export function settlementCSV(tenantId: number, s: Settlement) {
       decimal(row.amount),
       decimal(row.settled),
     ]),
-    ['本次流水编号', ...(s.payment_ids ?? [])],
   ]
   return '\uFEFF' + lines.map((row) => row.join(',')).join('\r\n')
 }

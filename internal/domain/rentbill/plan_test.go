@@ -89,6 +89,30 @@ func TestBookSchedule(t *testing.T) {
 	}
 }
 
+func TestReplacementKeepsOtherChargesUnissued(t *testing.T) {
+	b := newBook(1)
+	b.Points = []meterreading.Point{readPoint("2026-01-15", 100), readPoint("2026-02-15", 120)}
+	plan, err := b.Plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const day = "2026-02-15"
+	bill, err := b.Issue(plan.Group(day).SelectFee("METER"), "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := b.Replacement(bill)
+	if err != nil || replacement == nil || len(replacement.Lines) != 1 ||
+		replacement.Lines[0].Kind != "METER" || replacement.Amount != 2000 {
+		t.Fatal(replacement, err)
+	}
+	remaining, err := b.Plan()
+	if err != nil || remaining.Group(day) == nil || remaining.Group(day).Amount != 200000 ||
+		len(remaining.Group(day).Lines) != 1 || remaining.Group(day).Lines[0].Kind != "RENT" {
+		t.Fatal("重新生成预览不应占用同日未开租金", remaining, err)
+	}
+}
+
 func TestBookMissingReadingsDoNotHideRent(t *testing.T) {
 	b := newBook(3)
 	b.Points = []meterreading.Point{readPoint("2026-01-15", 100)}

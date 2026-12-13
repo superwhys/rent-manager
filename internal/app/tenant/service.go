@@ -431,6 +431,19 @@ func (s *Service) confirm(
 	if cmd.PreviewHash == "" || cmd.PreviewHash != draft.preview.Hash {
 		return nil, domaintenant.ErrConflict
 	}
+	if action == "check-in" {
+		if cmd.CollectOnCheckIn && actor != owner {
+			if draft.lease.Deposit > 0 {
+				return nil, domainrbac.ErrForbidden
+			}
+			if err := domainrbac.RequireBillCollection(ctx, s.rbac, actor, cmd.UnitID); err != nil {
+				return nil, err
+			}
+		}
+		op.FirstTotal = draft.preview.FirstTotal
+		op.CollectOnCheckIn = cmd.CollectOnCheckIn
+		op.PaymentRemark = strings.TrimSpace(cmd.PaymentRemark)
+	}
 	op.Revision, op.CheckFees = draft.options.Revision, draft.options.CheckFees
 	return s.repo.Save(ctx, owner, draft.lease, op)
 }

@@ -3,7 +3,7 @@ import type { BillItem } from '@/types/bills'
 import { currentLine as latest } from '@/utils/billing'
 import { formatMoney } from '@/utils/format'
 
-defineProps<{ items: BillItem[] }>()
+defineProps<{ items: BillItem[]; cancelled?: boolean }>()
 </script>
 <template>
   <section class="items" aria-label="费用期间与结算">
@@ -15,8 +15,8 @@ defineProps<{ items: BillItem[] }>()
       </div>
       <div class="between">
         <span>{{ latest(row).start_date }} 至 {{ latest(row).end_date }}</span>
-        <span v-if="row.settled">已结 {{ formatMoney(row.settled) }}</span>
-        <span v-if="row.amount > row.settled"
+        <span v-if="!cancelled && row.settled">已结 {{ formatMoney(row.settled) }}</span>
+        <span v-if="!cancelled && row.amount > row.settled"
           >待收 {{ formatMoney(row.amount - row.settled) }}</span
         >
       </div>

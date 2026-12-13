@@ -2,7 +2,8 @@ import type { Task } from '@/types/home'
 
 export function taskRoute(t: Task) {
   const query = { unit_id: t.unit_id, tenant_id: t.tenant_id, room_id: t.room_id }
-  if (t.kind === 'checkout' || t.kind === 'expiry') return { path: '/tenants', query }
+  if (t.kind === 'checkout' || t.kind === 'expiry' || t.kind === 'deposit')
+    return { path: '/tenants', query }
   if (t.kind === 'read')
     return {
       path: '/utilities',
@@ -13,7 +14,8 @@ export function taskRoute(t: Task) {
       path: '/bills',
       query: { ...query, date: t.date, month: t.date.slice(0, 7), generate: '1' },
     }
-  return { path: '/bills', query: { ...query, account: '1', all: '1', bill_id: t.bill_id } }
+  if (t.bill_id) return { path: '/bills', query: { ...query, all: '1', bill_id: t.bill_id } }
+  return { path: '/bills', query: { ...query, account: '1', all: '1' } }
 }
 
 export function groupedTasks(rows: Task[]) {

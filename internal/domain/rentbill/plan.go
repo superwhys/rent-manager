@@ -16,7 +16,7 @@ var (
 	ErrReviewRequired    = xerr.New(206018, "费用依据已变更，请由房东确认差额")
 	ErrAlreadyCovered    = xerr.New(206019, "本次没有待生成的费用，请刷新账单")
 	ErrInvalidAdjustment = xerr.New(206020, "请核对调整原因、来源及金额，不能减为负数")
-	ErrSettled           = xerr.New(206021, "账单有结算记录，请先核对流水并通过调整或冲正处理")
+	ErrSettled           = xerr.New(206021, "账单有结算记录，请调整费用或更正收款")
 	ErrInvalidDueDate    = xerr.New(206022, "请核对计划日期、通知日期与付款截止日")
 	ErrOperation         = xerr.New(206023, "请求号缺失或已用于其他操作，请刷新重试")
 )
@@ -138,6 +138,10 @@ func (p *Plan) Group(date string) *Group {
 // Plan reconciles every expected charge with its lease-scoped source. An existing
 // utility bill must not hide unbilled rent or vice versa.
 func (b *Book) Plan() (*Plan, error) {
+	return b.plan(nil)
+}
+
+func (b *Book) plan(replacing *RentBill) (*Plan, error) {
 	months, err := b.Lease.Calendar()
 	if err != nil {
 		return nil, err
@@ -211,7 +215,7 @@ func (b *Book) Plan() (*Plan, error) {
 		}
 	}
 	for _, bill := range b.Bills {
-		if bill.Status == StatusCancelled {
+		if bill == replacing || bill.Status == StatusCancelled {
 			continue
 		}
 		for _, item := range bill.Items {
@@ -265,6 +269,49 @@ func (b *Book) Plan() (*Plan, error) {
 	}
 	sort.Slice(p.Groups, func(i, j int) bool { return p.Groups[i].Date < p.Groups[j].Date })
 	return p, nil
+}
+
+// HasTransactions includes receipts that have already been reversed.
+func (b *Book) HasTransactions(bill *RentBill) bool {
+	if bill.Settled != 0 {
+		return true
+	}
+	for _, p := range b.Payments {
+		for _, part := range p.Allocations {
+			if part.BillID == bill.ID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Replacement only recalculates the original lines. Other charges due on
+// the same day may have been deliberately left for a separate invoice.
+func (b *Book) Replacement(bill *RentBill) (*Group, error) {
+	plan, err := b.plan(bill)
+	if err != nil {
+		return nil, err
+	}
+	g := plan.Group(bill.ScheduledDate)
+	if g == nil || len(bill.Items) == 0 {
+		return nil, nil
+	}
+	keys := make(map[string]bool, len(bill.Items))
+	for _, item := range bill.Items {
+		keys[item.Original.Key] = true
+	}
+	result := &Group{Date: g.Date}
+	for _, line := range g.Lines {
+		if keys[line.Key] {
+			result.Lines = append(result.Lines, line)
+			result.Amount += line.Amount
+		}
+	}
+	if len(result.Lines) != len(bill.Items) {
+		return nil, nil
+	}
+	return result, nil
 }
 
 func different(a, b Snapshot) bool {
@@ -374,6 +421,33 @@ func (b *RentBill) Refresh(now time.Time) error {
 		}
 	}
 	return nil
+}
+
+// IssueFirstBill only charges what falls due at check-in. Missing opening
+// readings stay on the reading schedule and never create a utility charge.
+func (b *Book) IssueFirstBill(op tenant.SaveOptions, now time.Time) error {
+	plan, err := b.Plan()
+	if err != nil {
+		return err
+	}
+	bill, err := b.Issue(plan.Group(b.Lease.StartDate), "", now)
+	if err != nil {
+		return err
+	}
+	if bill.TotalAmount != op.FirstTotal-b.Lease.Deposit {
+		return ErrBillChanged
+	}
+	if !op.CollectOnCheckIn || op.FirstTotal == 0 {
+		return nil
+	}
+	p := &Payment{ActorID: op.ActorID, Amount: op.FirstTotal, OccurredAt: now, Reason: op.PaymentRemark}
+	if bill.TotalAmount > 0 {
+		p.Allocations = append(p.Allocations, Allocation{BillID: bill.ID, Amount: bill.TotalAmount})
+	}
+	if b.Lease.Deposit > 0 {
+		p.Allocations = append(p.Allocations, Allocation{Amount: b.Lease.Deposit})
+	}
+	return b.Receive(p, now)
 }
 
 func (b *Book) Issue(g *Group, remark string, now time.Time) (*RentBill, error) {

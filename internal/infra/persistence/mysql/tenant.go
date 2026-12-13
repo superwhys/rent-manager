@@ -267,7 +267,23 @@ func (r *TenantRepository) Save(
 		if op.Action == "" {
 			return nil
 		}
-		data, err := json.Marshal(rentbill.Result{TenantID: id})
+		result := rentbill.Result{TenantID: id}
+		if v.ID == 0 && op.Action == "check-in" {
+			lease := *v
+			lease.ID = id
+			book := &rentbill.Book{Lease: &lease}
+			if err := book.IssueFirstBill(op, tx.UnderlyingDB().NowFunc()); err != nil {
+				return err
+			}
+			mutation := rentbill.Mutation{
+				Scope:   rentbill.Scope{Owner: accountID, UnitID: v.UnitID, TenantID: id, RoomID: v.RoomID},
+				ActorID: op.ActorID, Action: op.Action, RequestID: op.RequestID, Digest: op.Digest,
+			}
+			if err := (&BookRepository{q: tx}).persist(ctx, book, mutation, nil, &result); err != nil {
+				return err
+			}
+		}
+		data, err := json.Marshal(result)
 		if err != nil {
 			return err
 		}

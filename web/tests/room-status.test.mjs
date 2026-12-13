@@ -21,12 +21,7 @@ const units = await import('../src/stores/units.ts')
 const format = await import('../src/utils/format.ts')
 const filename = new URL('../src/views/rooms/RoomListView.vue', import.meta.url)
 const { descriptor } = parse(await readFile(filename, 'utf8'))
-const script = compileScript(descriptor, { id: 'room-status-test' })
-const { outputText } = ts.transpileModule(script.content, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-})
 const messages = { success: [], warning: [], error: [] }
-const componentModule = { exports: {} }
 const imports = {
   vue: Vue,
   'element-plus': {
@@ -43,16 +38,27 @@ const imports = {
   '@/stores/units': units,
   '@/utils/format': format,
 }
-new Function('require', 'module', 'exports', outputText)(
-  (specifier) => {
-    if (specifier.endsWith('.vue')) return {}
-    assert.ok(specifier in imports, `未处理的组件导入：${specifier}`)
-    return imports[specifier]
-  },
-  componentModule,
-  componentModule.exports,
-)
-const component = { ...componentModule.exports.default, render: () => null }
+function compileComponent(descriptor) {
+  const script = compileScript(descriptor, { id: 'room-status-test' })
+  const { outputText } = ts.transpileModule(script.content, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  })
+  const componentModule = { exports: {} }
+  new Function('require', 'module', 'exports', outputText)(
+    (specifier) => {
+      if (specifier.endsWith('.vue')) return {}
+      assert.ok(specifier in imports, `未处理的组件导入：${specifier}`)
+      return imports[specifier]
+    },
+    componentModule,
+    componentModule.exports,
+  )
+  return { ...componentModule.exports.default, render: () => null }
+}
+const component = compileComponent(descriptor)
+const formPath = new URL('../src/components/rooms/RoomForm.vue', import.meta.url)
+const { descriptor: formDescriptor } = parse(await readFile(formPath, 'utf8'))
+const roomForm = compileComponent(formDescriptor)
 const renderer = Vue.createRenderer({
   insert() {}, remove() {}, createElement: () => ({}), createText: () => ({}),
   createComment: () => ({}), setText() {}, setElementText() {}, parentNode: () => null,
@@ -138,8 +144,7 @@ test('出租状态只能通过租约变动，房间列表只提供查看和登�
   assert.doesNotMatch(descriptor.template.content, /仅标记已出租|设为空置/)
   assert.match(descriptor.template.content, /登记入住/)
   assert.match(descriptor.template.content, /查看租约/)
-  const form = await readFile(new URL('../src/components/rooms/RoomForm.vue', import.meta.url), 'utf8')
-  assert.doesNotMatch(form, /v-model="draft.is_active"/)
+  assert.doesNotMatch(formDescriptor.template.content, /v-model="draft.is_active"/)
 })
 
 for (const status of ['vacant','rented','all']) {
@@ -243,4 +248,81 @@ test('写入完成前离开页面，不会继续刷新或显示成功提示', as
   assert.deepEqual(messages.success, [])
   assert.deepEqual(messages.error, [])
   assert.deepEqual(messages.warning, [])
+})
+
+function newRoomForm(t, unit) {
+  const root = {}
+  const submitted = []
+  const vnode = Vue.createVNode(roomForm, {
+    unit, units: [unit], meterItems: state.meterItems, roomTypes: [], saving: false, error: '',
+    onNewMeterItem: (item) => state.meterItems.unshift(item),
+    onSubmit: (input) => submitted.push(input),
+  })
+  renderer.render(vnode, root)
+  t.after(() => renderer.render(null, root))
+  return { form: vnode.component.setupState, submitted }
+}
+
+const water = { code: '水费', unit: '吨', calc_type: 'DIFFERENCE', unit_price: 450, remark: '' }
+
+test('新增房间时可连续创建收费项，保留原字段和之前勾选的项目', async (t) => {
+  const { form, submitted } = newRoomForm(t, buildings[0])
+  Object.assign(form.draft, { room_no: '301', floor: 3, size: 32, rentYuan: 2000, room_type_id: 5 })
+  form.form = { validate: async () => true }
+  assert.equal(form.canAddMeter, true)
+  assert.equal(form.meterOptions.length, 0)
+  for (const item of [water, { code: '物业费', unit: '月', unit_price: 5000, calc_type: 'FIXED' }]) {
+    form.openMeterDialog()
+    const save = form.addMeterItem(item)
+    await form.addMeterItem(item)
+    await form.submit()
+    assert.equal(submitted.length, 0)
+    const request = pending('POST', '/api/meter-items')
+    assert.deepEqual(JSON.parse(request.options.body), item)
+    await finish(request, { ...item, id: requests.length })
+    await save
+    assert.equal(form.meterDialogOpen, false)
+  }
+  assert.equal(requests.length, 2)
+  assert.deepEqual(form.meterOptions.map((item) => item.id), [2, 1])
+  await form.submit()
+  assert.deepEqual(submitted, [{
+    room_no: '301', floor: 3, size: 32, price: 200000, unit_id: 1, room_type_id: 5,
+    meter_item_ids: [1, 2],
+  }])
+})
+
+test('创建收费项失败时保留房间草稿和默认项，不关闭收费项弹窗', async (t) => {
+  const { form } = newRoomForm(t, { ...buildings[0], default_meter_items: [{ id: 3, ...water }] })
+  form.draft.room_no = '502'
+  form.openMeterDialog()
+  const save = form.addMeterItem(water)
+  await finish(pending('POST', '/api/meter-items'), undefined, '收费项已存在')
+  await save
+  assert.equal(form.meterError, '收费项已存在')
+  assert.equal(form.meterDialogOpen, true)
+  assert.equal(form.addingMeter, false)
+  assert.equal(form.draft.room_no, '502')
+  assert.deepEqual(form.draft.meter_item_ids, [3])
+})
+
+test('受托房源不能在新增房间时创建房东的收费项', async (t) => {
+  const { form } = newRoomForm(t, { ...buildings[0], is_owner: false })
+  assert.equal(form.canAddMeter, false)
+  await form.addMeterItem(water)
+  assert.equal(requests.length, 0)
+})
+
+test('收费目录的旧请求晚于创建返回时，保留新选中的收费项', async (t) => {
+  const load = state.loadDictionaries()
+  const { form } = newRoomForm(t, buildings[0])
+  form.openMeterDialog()
+  const save = form.addMeterItem(water)
+  await finish(pending('POST', '/api/meter-items'), { ...water, id: 9 })
+  await save
+  await finish(pending('GET', '/api/room-types'), [])
+  await finish(pending('GET', '/api/meter-items'), [{ ...water, id: 6, code: '电费' }])
+  await load
+  assert.deepEqual(state.meterItems.map((item) => item.id), [9, 6])
+  assert.deepEqual(form.draft.meter_item_ids, [9])
 })

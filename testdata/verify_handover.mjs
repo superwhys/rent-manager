@@ -79,6 +79,10 @@ try {
     )
   const r = await room('101')
   const first = await enter(r, day(1), 100)
+  const checkIn = await journal(first)
+  assert.equal(checkIn.bills.length, 1)
+  assert.equal(checkIn.outstanding, 930000)
+  assert.equal(checkIn.deposit_amount, 0)
   await leave(first, day(8), 140)
   await call(tenants + '/preview', 'POST', create(r, day(8), 137), 205029)
   const second = await enter(r, day(8))
@@ -111,7 +115,6 @@ try {
       tenant_id: t.id,
       revision: a.revision,
       request_id: requestID(),
-      channel: 'BANK',
       amount: a.outstanding,
       allocations: a.bills
         .map((b) => ({ bill_id: b.id, amount: b.balance, version: b.version }))

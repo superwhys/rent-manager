@@ -5,15 +5,14 @@ import { formatMoney } from '@/utils/format'
 
 defineProps<{
   bills: RentBill[]
+  pendingReview: Set<number>
   roomNames: Map<number, string>
   disabled: boolean
   collect: boolean
-  manage: boolean
 }>()
 
 defineEmits<{
   paid: [bill: RentBill]
-  account: [bill: RentBill]
   detail: [bill: RentBill]
 }>()
 </script>
@@ -22,8 +21,10 @@ defineEmits<{
   <div class="bill-list">
     <div class="bill-heading" aria-hidden="true">
       <span>房间 / 账期</span>
-      <span>费用明细</span>
-      <span>应收金额</span>
+      <span>租金</span>
+      <span>水电费</span>
+      <span>固定费用</span>
+      <span>合计</span>
       <span>状态</span>
       <span class="align-end">操作</span>
     </div>
@@ -32,40 +33,44 @@ defineEmits<{
         <button class="bill-detail" type="button" @click="$emit('detail', bill)">
           {{ bill.room_no ?? roomNames.get(bill.room_id) ?? `房间 #${bill.room_id}` }}
         </button>
-        <span class="muted">{{ bill.scheduled_date }} · #{{ bill.id }}</span>
-        <small class="muted">租约 #{{ bill.tenant_id }}</small>
+        <small class="muted">{{ bill.scheduled_date }}</small>
       </div>
-      <div class="bill-breakdown">
-        <span v-if="bill.base_rent">租金 {{ formatMoney(bill.base_rent) }}</span>
-        <span v-if="bill.meter_fee" class="muted">水电 {{ formatMoney(bill.meter_fee) }}</span>
-        <span v-if="bill.fixed_fee" class="muted">固定费用 {{ formatMoney(bill.fixed_fee) }}</span>
-      </div>
+      <div class="fee"><span>租金</span>{{ formatMoney(bill.base_rent) }}</div>
+      <div class="fee"><span>水电费</span>{{ formatMoney(bill.meter_fee) }}</div>
+      <div class="fee"><span>固定费用</span>{{ formatMoney(bill.fixed_fee) }}</div>
       <div class="bill-amount">
         <strong>{{ formatMoney(bill.total_amount) }}</strong>
-        <small v-if="bill.balance">待收 {{ formatMoney(bill.balance) }}</small>
+        <template v-if="bill.balance && bill.settled_amount">
+          <small class="muted">已结 {{ formatMoney(bill.settled_amount) }}</small>
+          <small>剩余 {{ formatMoney(bill.balance) }}</small>
+        </template>
         <small v-if="bill.credit">待退 {{ formatMoney(bill.credit) }}</small>
-        <small v-if="bill.days_overdue" class="form-error">逾期 {{ bill.days_overdue }} 天</small>
-        <small v-else-if="bill.balance && !bill.notified_date">待通知</small>
       </div>
-      <span class="bill-status" :class="bill.status.toLowerCase()">
+      <span
+        v-if="bill.status !== 'CANCELLED' && pendingReview.has(bill.tenant_id)"
+        class="bill-status unpaid"
+      >
+        待核对
+      </span>
+      <span v-else class="bill-status" :class="bill.credit ? 'unpaid' : bill.status.toLowerCase()">
         {{ billStatus(bill) }}
       </span>
       <div class="bill-actions">
-        <template v-if="collect && bill.status === 'UNPAID'">
-          <el-button
-            :disabled="disabled"
-            size="small"
-            type="primary"
-            plain
-            @click="$emit('paid', bill)"
-          >
-            登记收款
-          </el-button>
-        </template>
-        <el-button :disabled="disabled" size="small" text @click="$emit('account', bill)">{{
-          manage ? '管理' : '流水'
-        }}</el-button>
-        <el-button size="small" text @click="$emit('detail', bill)">查看详情</el-button>
+        <el-button
+          v-if="
+            collect &&
+            bill.status === 'UNPAID' &&
+            bill.balance > 0 &&
+            !pendingReview.has(bill.tenant_id)
+          "
+          :disabled="disabled"
+          size="small"
+          type="primary"
+          plain
+          @click="$emit('paid', bill)"
+          >收款</el-button
+        >
+        <el-button size="small" text @click="$emit('detail', bill)">详情</el-button>
       </div>
     </article>
   </div>
@@ -75,7 +80,9 @@ defineEmits<{
 .bill-heading,
 .bill-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr) minmax(0, 1fr) 4.7rem 15.8rem;
+  grid-template-columns:
+    minmax(7rem, 1.15fr) repeat(3, minmax(0, 1fr)) minmax(0, 1.35fr)
+    5rem 7.25rem;
   align-items: center;
   gap: 0.75rem;
 }
@@ -89,29 +96,28 @@ defineEmits<{
 .bill-row {
   padding: 1.12rem 1.35rem;
   border-top: 1px solid var(--hairline);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 .bill-room,
-.bill-breakdown {
+.fee {
   display: grid;
   min-width: 0;
-  gap: 0.15rem;
-  font-size: 0.81rem;
-  overflow-wrap: anywhere;
+  gap: 0.2rem;
+  font-size: 0.86rem;
+}
+.fee span {
+  display: none;
 }
 .bill-detail {
   font-size: 1.08rem;
   font-weight: 620;
   text-align: left;
   width: fit-content;
-  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 .bill-detail:hover {
   color: var(--accent);
-}
-.bill-amount {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.025em;
-  overflow-wrap: anywhere;
 }
 .bill-amount small {
   display: block;
@@ -152,26 +158,26 @@ defineEmits<{
     display: none;
   }
   .bill-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.7rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.85rem 0.5rem;
     padding: 1rem;
   }
-  .bill-breakdown {
-    grid-column: 1;
-    grid-row: 2;
-  }
   .bill-amount {
-    grid-column: 2;
+    grid-column: 2 / 4;
     grid-row: 1;
     text-align: right;
   }
-  .bill-status {
-    grid-column: 2;
+  .fee {
     grid-row: 2;
-    justify-self: end;
+    font-size: 0.81rem;
+  }
+  .fee span {
+    display: block;
+    font-size: 0.76rem;
+    color: var(--text-secondary);
   }
   .bill-actions {
-    grid-column: 1/-1;
+    grid-column: 2 / 4;
   }
   .bill-actions :deep(.el-button) {
     min-height: 2.6rem;

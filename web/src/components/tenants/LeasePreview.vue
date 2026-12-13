@@ -1,11 +1,23 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, onMounted, shallowRef, useTemplateRef } from 'vue'
 import type { LeasePreview } from '@/types/tenants'
 import { formatReadingPrice } from '@/utils/readings'
 import ReadingChanges from '@/components/readings/ReadingChanges.vue'
 import { formatMoney } from '@/utils/format'
 
-const props = defineProps<{ preview: LeasePreview; previousEnd?: string; adjusting: boolean }>()
+const props = defineProps<{
+  preview: LeasePreview
+  previousEnd?: string
+  adjusting: boolean
+  roomNo?: string
+}>()
+const summary = useTemplateRef<HTMLElement>('summary')
+onMounted(() => summary.value?.scrollIntoView({ block: 'start' }))
+const firstFees = computed(() =>
+  props.preview.months
+    .flatMap((m) => m.charges)
+    .filter((c) => c.kind === 'FIXED' && c.due_date === props.preview.term.effective_from),
+)
 const expanded = shallowRef(false)
 const cutoff = computed(() => (props.adjusting ? props.preview.term.effective_from : undefined))
 const dates = computed(() => {
@@ -43,12 +55,32 @@ const visibleDates = computed(() =>
 </script>
 
 <template>
-  <section class="stack" aria-label="租约费用预览">
+  <section ref="summary" class="stack lease-preview" aria-label="租约费用预览">
+    <template v-if="!previousEnd">
+      <div class="between">
+        <b>{{ roomNo }} 房 · {{ preview.term.effective_from }} 入住</b>
+        <span class="hint">每 {{ preview.term.rent_payment_months }} 个月付租</span>
+      </div>
+      <div class="between">
+        <span>首期房租（{{ dates[0]?.periods.length }} 个月）</span>
+        <b>{{ formatMoney(dates[0]?.rent ?? 0) }}</b>
+      </div>
+      <div v-for="fee in firstFees" :key="fee.source_key" class="between">
+        <span>{{ fee.label }}（首月）</span>
+        <b>{{ formatMoney(fee.amount) }}</b>
+      </div>
+      <div v-if="preview.deposit_amount" class="between">
+        <span>押金</span><b>{{ formatMoney(preview.deposit_amount) }}</b>
+      </div>
+    </template>
     <div class="estimate">
       <template v-if="!previousEnd">
-        <span>入住应收</span>
+        <span>入住合计</span>
         <strong>{{ formatMoney(preview.first_total) }}</strong>
-        <small>含押金 {{ formatMoney(preview.deposit_amount) }} · 水电从入住表底起算</small>
+        <small
+          >首期账单 {{ formatMoney(preview.first_total - preview.deposit_amount)
+          }}<template v-if="preview.deposit_amount"> · 押金单独记账</template></small
+        >
       </template>
       <template v-else-if="adjusting">
         <span>{{ preview.term.effective_from }} 起执行新约定</span>
@@ -81,7 +113,7 @@ const visibleDates = computed(() =>
         }}
       </p>
     </div>
-    <div v-if="preview.term.items.length">
+    <div v-if="previousEnd && preview.term.items.length">
       <b>约定收费</b>
       <p v-for="fee in preview.term.items" :key="fee.id" class="hint">
         {{ fee.code }} · {{ formatReadingPrice(fee.unit_price) }} / {{ fee.unit }}
@@ -92,7 +124,8 @@ const visibleDates = computed(() =>
       <ReadingChanges v-if="preview.changes" :changes="preview.changes" />
       <p class="hint">保存后由房东在「租约账目」确认补退差额。确认前暂停发单和收款。</p>
     </section>
-    <div>
+    <details :open="!!previousEnd">
+      <summary>{{ previousEnd ? '费用明细' : '查看租期内的收费安排' }}</summary>
       <p v-if="adjusting" class="hint">
         以下为涉及变更的租金月及固定费，按原预收日归组。已出账部分仅处理上方差额。
       </p>
@@ -111,16 +144,19 @@ const visibleDates = computed(() =>
       <button v-if="dates.length > 4" type="button" class="text-link" @click="expanded = !expanded">
         {{ expanded ? '收起明细' : `查看全部 ${dates.length} 个结算日` }}
       </button>
-    </div>
+    </details>
     <p class="hint">
       下次收房租 {{ preview.next_rent_date || '无' }} · 下次抄表
-      {{ preview.next_reading_date || '无' }}。
-      水电按月另算，遇收房租日合单。确认租约后再登记实际收款。
+      {{ preview.next_reading_date || '无' }}。 水电按月另算，遇收房租日合单。
     </p>
   </section>
 </template>
 
 <style scoped>
+.lease-preview {
+  gap: 0.85rem;
+  overflow-wrap: anywhere;
+}
 .estimate {
   display: grid;
   gap: 0.3rem;

@@ -33,7 +33,6 @@ type CheckoutCommand struct {
 	DepositRefund   int                   `json:"deposit_refund"   validate:"min=0"`
 	RentRefund      int                   `json:"rent_refund"      validate:"min=0"`
 	Received        int                   `json:"received"         validate:"min=0"`
-	Channel         string                `json:"channel"`
 	Reason          string                `json:"checkout_remark"  validate:"max=500"`
 	FollowUp        string                `json:"follow_up_date"`
 	Deferred        bool                  `json:"deferred"`
@@ -320,7 +319,7 @@ func (s *Service) prepareCheckout(
 			rentbill.DepositReturn,
 			req.DepositRefund,
 			"退租退押",
-			req.Channel,
+			"",
 			a.actor,
 			now,
 		); err != nil {
@@ -348,7 +347,6 @@ func (s *Service) prepareCheckout(
 		p := &rentbill.Payment{
 			ActorID:    a.actor,
 			Amount:     left,
-			Channel:    req.Channel,
 			OccurredAt: now,
 			Reason:     "退租补交",
 		}

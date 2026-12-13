@@ -177,7 +177,13 @@ async function submit(change: TenantAction) {
     const saved = await saveTenant(id, chosen.value?.id, change)
     void loadUnits()
     if (id !== selectedUnitId.value) return
-    ElMessage.success('租约已保存')
+    ElMessage.success(
+      change.type !== 'create'
+        ? '租约已保存'
+        : change.body.collect_on_check_in
+          ? '已入住，首期账单已生成并登记收款'
+          : '已入住，首期账单已生成',
+    )
     filter.value = 'active'
     open('profile', saved)
     search.value = ''
@@ -330,9 +336,10 @@ function onCheckout() {
       :manage="manage"
       :allow-price="can('room.manage')"
       :view-bills="can('rent_bill.view')"
-      :can-issue="can('rent_bill.manage')"
       :owner="!!selectedUnit?.is_owner"
       @action="open($event, chosen)"
+      @busy="saving = $event"
+      @changed="reload++"
     />
     <div v-else-if="action === 'create' && !available.length" class="stack">
       <p>
@@ -358,6 +365,7 @@ function onCheckout() {
       v-else-if="action === 'account' && chosen && selectedUnit"
       :unit-id="selectedUnit.id"
       :tenant-id="chosen.id"
+      @busy="saving = $event"
       @changed="reload++"
     />
     <TenantForm
@@ -371,6 +379,10 @@ function onCheckout() {
       :rooms="available"
       :initial-room="initialRoom"
       :allow-price="can('room.manage')"
+      :owner="!!selectedUnit?.is_owner"
+      :allow-collect="
+        can('rent_bill.view') && (can('rent_bill.collect') || can('rent_bill.manage'))
+      "
       :unit-id="selectedUnitId ?? 0"
       :allow-readings="can('meter_reading.manage')"
       :saving="saving"

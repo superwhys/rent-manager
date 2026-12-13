@@ -3,7 +3,7 @@ import { computed, reactive, shallowRef, watch } from 'vue'
 import { checkout } from '@/api/tenants'
 import type { CheckoutInput, CheckoutPreview, Tenant } from '@/types/tenants'
 import { leaseDate, leaseTitle, parseCents } from '@/utils/tenants'
-import { channels, requestKey, currentLine } from '@/utils/billing'
+import { requestKey, currentLine } from '@/utils/billing'
 import { formatMoney, shanghaiDate, errorMessage } from '@/utils/format'
 import ReadingChanges from '@/components/readings/ReadingChanges.vue'
 
@@ -41,7 +41,6 @@ const paid = reactive({
   depositRefund: '',
   deduction: '',
   cause: '',
-  channel: 'WECHAT',
   transfer: false,
   combine: false,
 })
@@ -96,7 +95,6 @@ function draft(): CheckoutInput {
     received: paying ? cents(paid.received) : 0,
     rent_refund: paying ? cents(paid.rentRefund) : 0,
     deposit_refund: paying ? cents(paid.depositRefund) : 0,
-    channel: paid.channel,
     checkout_remark: note.value.trim(),
     follow_up_date: followUp.value,
     deferred: deferred.value,
@@ -320,12 +318,6 @@ function back() {
           ><span>本次实退押金（元）</span
           ><input v-model="paid.depositRefund" inputmode="decimal" placeholder="0"
         /></label>
-        <label class="field"
-          ><span>补交或退押渠道</span
-          ><select v-model="paid.channel">
-            <option v-for="(name, id) in channels" :key="id" :value="id">{{ name }}</option>
-          </select></label
-        >
         <label v-if="Number(paid.deduction)" class="field"
           ><span>扣款原因</span><input v-model="paid.cause" maxlength="255" required
         /></label>

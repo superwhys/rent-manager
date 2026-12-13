@@ -15,6 +15,7 @@ func RentBillRouter(books *billing.Service) ginutils.Option {
 		ginutils.WithHandler(http.MethodGet, "/:rent_bill_id", GetRentBillHandler(books)),
 		ginutils.WithHandler(http.MethodPost, "/:rent_bill_id/cancel", CancelBillHandler(books)),
 		ginutils.WithHandler(http.MethodPost, "/:rent_bill_id/reissue", ReissueBillHandler(books)),
+		ginutils.WithHandler(http.MethodPost, "/:rent_bill_id/regenerate", RegenerateBillHandler(books)),
 		ginutils.WithHandler(
 			http.MethodPost,
 			"/:rent_bill_id/adjustments",
@@ -71,6 +72,7 @@ func ListUnitRentBillsHandler(s *billing.Service) gin.HandlerFunc {
 
 // GetRentBillHandler godoc
 // @Summary 获取账单详情
+// @Description 有管理权限且原单可重新生成时返回 regeneration，含预览金额和确认用摘要。
 // @Description meter_readings 和 fixed_items 为生成账单时的冻结明细，历史无快照时为 null，新账单无对应项目时为 []。fixed_items 包含 meter_item_id、code、amount（分），只需 rent_bill.view 权限。
 // @Tags rent_bill
 // @Produce json

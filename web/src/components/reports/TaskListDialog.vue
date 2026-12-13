@@ -25,7 +25,6 @@ const reload = shallowRef(0)
 const labels: Record<string, string> = {
   '': '全部待办',
   today: '今日应办',
-  overdue: '已逾期',
   unissued: '应出未出',
   read: '待抄表',
   issue: '待开单',
@@ -82,28 +81,28 @@ watch(
   >
     <div class="stack">
       <div class="form-grid">
-        <label class="field"
-          ><span>任务类型</span
-          ><select v-model="kind">
-            <option v-for="(text, id) in labels" :key="id" :value="id">{{ text }}</option>
-          </select></label
-        >
-        <label class="field"
-          ><span>房源</span
-          ><select v-model="unit">
-            <option :value="0">全部可见房源</option>
-            <option v-for="u in units" :key="u.id" :value="u.id">{{ u.name }}</option>
-          </select></label
-        >
-        <label class="field"
-          ><span>费用类型</span
-          ><select v-model="fee">
-            <option value="">全部费用</option>
-            <option value="RENT">房租</option>
-            <option value="METER">水电</option>
-            <option value="FIXED">固定费</option>
-          </select></label
-        >
+        <label class="field">
+          <span>任务类型</span>
+          <el-select v-model="kind" :empty-values="[null, undefined]" aria-label="任务类型">
+            <el-option v-for="(text, id) in labels" :key="id" :value="id" :label="text" />
+          </el-select>
+        </label>
+        <label class="field">
+          <span>房源</span>
+          <el-select v-model="unit" aria-label="房源">
+            <el-option :value="0" label="全部可见房源" />
+            <el-option v-for="u in units" :key="u.id" :value="u.id" :label="u.name" />
+          </el-select>
+        </label>
+        <label class="field">
+          <span>费用类型</span>
+          <el-select v-model="fee" :empty-values="[null, undefined]" aria-label="费用类型">
+            <el-option value="" label="全部费用" />
+            <el-option value="RENT" label="房租" />
+            <el-option value="METER" label="水电" />
+            <el-option value="FIXED" label="固定费" />
+          </el-select>
+        </label>
         <template v-if="!today">
           <label class="field"><span>起日</span><input type="date" v-model="from" /></label>
           <label class="field"><span>截止日</span><input type="date" v-model="to" /></label>
@@ -146,10 +145,10 @@ watch(
               }}<template v-if="task.bill_id"> · #{{ task.bill_id }}</template></span
             >
             <small v-if="task.settled">已结 {{ formatMoney(task.settled) }}</small>
-            <small v-if="task.follow_up_date">跟进 {{ task.follow_up_date }}</small>
-            <b v-if="task.amount != null" :class="{ overdue: task.overdue_days }">{{
-              formatMoney(task.amount)
-            }}</b>
+            <small v-if="task.kind === 'checkout' && task.follow_up_date"
+              >跟进 {{ task.follow_up_date }}</small
+            >
+            <b v-if="task.amount != null">{{ formatMoney(task.amount) }}</b>
           </RouterLink>
         </article>
       </AsyncState>
@@ -185,9 +184,6 @@ watch(
 }
 .entry:hover span {
   color: var(--accent);
-}
-.entry b.overdue {
-  color: var(--danger);
 }
 .contact {
   margin-top: 0.45rem;

@@ -5,7 +5,6 @@ export interface MonthlyTotals {
   deposit_in: number
   deposit_out: number
   credit: number
-  overdue: number
   unissued: number
   expected: number
   period_month: string
@@ -20,7 +19,6 @@ export interface MonthlyTotals {
 
 export interface Report {
   deposit_units: number
-  cash?: CashEntry[]
   unit_count: number
   months: MonthlyTotals[]
 }
@@ -50,19 +48,6 @@ export interface HomeSummary {
   }[]
 }
 
-export interface CashEntry {
-  id: number
-  tenant_id: number
-  unit_id: number
-  unit_name: string
-  room_id: number
-  room_no?: string
-  date: string
-  channel: string
-  income: number
-  deposit: number
-  actor_id: string
-}
 export interface Task {
   fees?: string[]
   missing?: number
@@ -80,13 +65,12 @@ export interface Task {
   description: string
   amount?: number
   bill_id?: number
-  overdue_days?: number
   follow_up_date?: string
   archived: boolean
 }
 export interface TaskPage {
   lease_count: number
-  overdue_count: number
+  outstanding_count: number
   reading_units: number
   today_missing: number
   rows: Task[]
@@ -94,9 +78,8 @@ export interface TaskPage {
   today_count: number
   missing: number
   unissued: number
-  overdue: number
-  overdue_leases: number
-  longest: number
+  outstanding: number
+  outstanding_leases: number
   deposits: number
   credit: number
   pending_count: number

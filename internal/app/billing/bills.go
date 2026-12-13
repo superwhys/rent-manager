@@ -89,6 +89,10 @@ func (s *Service) page(ctx context.Context, a access, req BillFilters) (*BillPag
 			if bill.Credit() == 0 {
 				continue
 			}
+		case rentbill.StatusPaid:
+			if bill.Status != rentbill.StatusPaid || bill.Credit() != 0 {
+				continue
+			}
 		default:
 			if req.Status != bill.Status {
 				continue
@@ -353,16 +357,33 @@ func (s *Service) MutateBill(
 				return rentbill.ErrCancelled
 			}
 			switch action {
+			case "regenerate":
+				if b.HasTransactions(v) {
+					return rentbill.ErrSettled
+				}
+				group, err := b.Replacement(v)
+				if err != nil {
+					return err
+				}
+				if group == nil || req.PreviewHash != issueHash(b, group) {
+					return rentbill.ErrBillChanged
+				}
+				v.Status = rentbill.StatusCancelled
+				if err := v.Refresh(now); err != nil {
+					return err
+				}
+				created, err := b.Issue(group, reason, now)
+				if err != nil {
+					return err
+				}
+				created.ReplacesID = v.ID
+				return nil
 			case "cancel":
 				if reason == "" {
 					return rentbill.ErrPaymentReason
 				}
-				for _, p := range b.Payments {
-					for _, part := range p.Allocations {
-						if part.BillID == v.ID {
-							return rentbill.ErrSettled
-						}
-					}
+				if b.HasTransactions(v) {
+					return rentbill.ErrSettled
 				}
 				if req.Waive {
 					for _, row := range v.Items {
@@ -476,6 +497,7 @@ func (s *Service) Detail(
 		return out, rentbill.ErrNotFound
 	}
 	out = apiBill.ToRentBillDetailResponse(bill)
+	out.UnitID = a.UnitID
 	canRoom, err := s.allowed(ctx, a, rbac.PermissionRoomView)
 	if err != nil {
 		return out, err
@@ -527,5 +549,20 @@ func (s *Service) Detail(
 		}
 	}
 	out.ReviewRequired = needsReview(b) || len(plan.Changes) > 0
+	if !out.ReviewRequired && bill.Status != rentbill.StatusCancelled && !b.HasTransactions(bill) {
+		manage, err := s.allowed(ctx, a, rbac.PermissionRentBillManage)
+		if err != nil {
+			return out, err
+		}
+		if manage {
+			group, err := b.Replacement(bill)
+			if err != nil {
+				return out, err
+			}
+			if group != nil {
+				out.Regeneration = &apiBill.RegenerationPreview{Amount: group.Amount, PreviewHash: issueHash(b, group)}
+			}
+		}
+	}
 	return out, nil
 }

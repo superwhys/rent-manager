@@ -65,6 +65,8 @@ export interface LeaseInput {
   effective_from?: string
   refresh_items?: boolean
   request_id?: string
+  collect_on_check_in?: boolean
+  payment_remark?: string
   adjust_terms?: boolean
   reason?: string
   preview_hash?: string
@@ -124,7 +126,6 @@ export interface CheckoutInput {
   deposit_refund: number
   rent_refund: number
   received: number
-  channel: string
   checkout_remark: string
   follow_up_date: string
   deferred: boolean

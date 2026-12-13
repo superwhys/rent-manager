@@ -74,10 +74,17 @@ try {
   assert.equal(quote.months[2].charges[0].due_date, lease.start_date)
   await owner(tenants + '/preview', 'POST', { ...lease, deposit_amount: 0 }, 208005)
   await owner(tenants + '/preview', 'POST', { ...lease, rent_payment_months: 0 }, 208014)
-  const confirmation = { ...lease, preview_hash: quote.preview_hash, request_id: requestID() }
+  const confirmation = {
+    ...lease,
+    preview_hash: quote.preview_hash,
+    request_id: requestID(),
+    collect_on_check_in: true,
+    payment_remark: '确认入住实收',
+  }
   const tenant = await owner(tenants, 'POST', confirmation)
   assert.deepEqual(await owner(tenants, 'POST', confirmation), tenant)
   await owner(tenants, 'POST', { ...confirmation, name: '改一个字段' }, 206023)
+  await owner(tenants, 'POST', { ...confirmation, collect_on_check_in: false }, 206023)
   assert.equal(tenant.name, '')
   assert.equal(tenant.phone, '')
   assert.equal(tenant.monthly_rent, 250000)
@@ -161,38 +168,34 @@ try {
       code,
     )
   const before = await preview()
-  assert.equal(before[0].amount, 753500)
-  assert.equal(before[1].missing, 2)
-  await issue([before[1]], requestID(), 206015)
+  const checkedIn = await account()
+  assert.equal(checkedIn.bills.length, 1)
+  const first = checkedIn.bills[0].id
+  assert.equal(checkedIn.bills[0].total_amount, 753500)
+  assert.equal(checkedIn.bills[0].balance, 0)
+  assert.equal(checkedIn.deposit_received, 250000)
+  assert.equal(checkedIn.payments.length, 1)
+  assert.equal(checkedIn.payments[0].amount, 1003500)
+  assert.equal(checkedIn.payments[0].reason, '确认入住实收')
+  assert.equal(before[0].scheduled_date, scheduled)
+  assert.equal(before[0].missing, 2)
+  await issue([before[0]], requestID(), 206015)
   const waterReading = (n) => ({ meter_item_id: water.id, current_reading: n })
   await read(reader, row, [waterReading(13), { meter_item_id: power.id, current_reading: 7 }])
   const after = await preview()
-  assert.equal(after[1].amount, 5449)
+  assert.equal(after[0].amount, 5449)
   const rid = requestID()
-  const created = await issue(after.slice(0, 2), rid)
-  assert.deepEqual(await issue(after.slice(0, 2), rid), created)
-  const [first, second] = created.map((res) => res.bill_ids[0])
+  const created = await issue([after[0]], rid)
+  assert.deepEqual(await issue([after[0]], rid), created)
+  const second = created[0].bill_ids[0]
   assert.ok(first && second)
   const path = '/rent-bills/' + second
   const original = await owner(path)
   assert.equal(original.meter_readings.length, 2)
   assert.equal(original.fixed_items.length, 1)
   const transaction = (data, code = 0) =>
-    owner(base + '/payments', 'POST', { tenant_id: tenant.id, channel: 'WECHAT', ...data }, code)
+    owner(base + '/payments', 'POST', { tenant_id: tenant.id, ...data }, code)
   let journal = await account()
-  const body = {
-    request_id: requestID(),
-    revision: journal.revision,
-    amount: 1003500,
-    allocations: [
-      { bill_id: first, amount: 753500, version: 1 },
-      { bill_id: 0, amount: 250000 },
-    ],
-  }
-  const firstPayment = await transaction(body)
-  assert.deepEqual(await transaction(body), firstPayment)
-  await transaction({ ...body, amount: 2000 }, 206023)
-  journal = await account()
   assert.equal(journal.deposit_balance, 250000)
   assert.equal(journal.outstanding, 5449)
   const cash = (amount, id = requestID()) => ({
@@ -203,11 +206,25 @@ try {
       { bill_id: second, amount, version: journal.bills.find((b) => b.id === second).version },
     ],
   })
-  await transaction(
-    { ...cash(100), occurred_at: new Date(Date.now() + 86400_000).toISOString() },
-    209002,
+  const now = Date.now()
+  const forged = {
+    ...cash(5000),
+    channel: 'WECHAT',
+    occurred_at: new Date(now + 86400_000).toISOString(),
+  }
+  const partial = await transaction(forged)
+  const saved = (await account()).payments.find((p) => p.id === partial.payment_ids[0])
+  assert.equal(saved.channel, '')
+  assert.ok(
+    Date.parse(saved.occurred_at) >= now - 1000 &&
+      Date.parse(saved.occurred_at) <= Date.now() + 1000,
   )
-  const partial = await transaction(cash(5000))
+  assert.deepEqual(await transaction(forged), partial)
+  await transaction({ ...forged, amount: 2000 }, 206023)
+  assert.equal(
+    (await account()).payments.find((p) => p.id === saved.id).occurred_at,
+    saved.occurred_at,
+  )
   assert.equal((await account()).outstanding, 449)
   await transaction(cash(5000), 206017)
   journal = await account()
@@ -311,7 +328,9 @@ try {
   assert.notEqual(replacement.id, tenant.id)
   const tasks = await owner('/home/tasks?unit_id=' + unit.id)
   assert(tasks.rows.some((t) => t.kind === 'checkout' && t.tenant_id === tenant.id))
-  assert(tasks.rows.some((t) => t.kind === 'issue' && t.tenant_id === replacement.id))
+  assert(tasks.rows.some((t) => t.kind === 'collect' && t.tenant_id === replacement.id))
+  assert(tasks.rows.some((t) => t.kind === 'deposit' && t.tenant_id === replacement.id))
+  assert(!tasks.rows.some((t) => t.kind === 'issue' && t.tenant_id === replacement.id))
   assert.equal((await owner('/rent-bills/' + first)).base_rent, 750000)
   console.log('撤权、续租生效、退租保留欠款、同月换租和历史保护通过')
 } finally {

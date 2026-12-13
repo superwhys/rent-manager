@@ -40,7 +40,7 @@ func GetHomeHandler(homeService *apphome.Service) gin.HandlerFunc {
 }
 
 // GetReportHandler godoc
-// @Summary 按账期统计最近十二个月的应收、实收、待收和费用构成
+// @Summary 最近十二个月收缴进度、净到账和押金收退汇总
 // @Tags home
 // @Produce json
 // @Param unit_id query int false "房源 ID，默认所有具备账单查看权限的房源"
@@ -59,7 +59,7 @@ func GetReportHandler(s *apphome.Service) gin.HandlerFunc {
 }
 
 // GetTasksHandler godoc
-// @Summary 查看全部租约待办和逾期明细
+// @Summary 查看租约待办，collect 包含往月及已退租账单待收
 // @Tags home
 // @Produce json
 // @Param request query home.TasksQuery false "房源、类别、日期和分页"

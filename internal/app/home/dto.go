@@ -176,7 +176,6 @@ type Month struct {
 	Unissued    int    `json:"unissued"`
 	Expected    int    `json:"expected"`
 	Credit      int    `json:"credit"`
-	Overdue     int    `json:"overdue"`
 	PeriodMonth string `json:"period_month"`
 	BaseRent    int    `json:"base_rent"`
 	MeterFee    int    `json:"meter_fee"`
@@ -188,10 +187,9 @@ type Month struct {
 }
 
 type Report struct {
-	DepositUnits int         `json:"deposit_units"`
-	Cash         []CashEntry `json:"cash,omitempty"`
-	UnitCount    int         `json:"unit_count"`
-	Months       []Month     `json:"months"`
+	DepositUnits int     `json:"deposit_units"`
+	UnitCount    int     `json:"unit_count"`
+	Months       []Month `json:"months"`
 }
 
 type LeaseAlert struct {
@@ -200,21 +198,8 @@ type LeaseAlert struct {
 	Count    int    `json:"count"`
 }
 
-type CashEntry struct {
-	ID       int    `json:"id"`
-	UnitID   int    `json:"unit_id"`
-	UnitName string `json:"unit_name"`
-	RoomID   int    `json:"room_id"`
-	RoomNo   string `json:"room_no,omitempty"`
-	TenantID int    `json:"tenant_id"`
-	Date     string `json:"date"`
-	Channel  string `json:"channel"`
-	Income   int    `json:"income"`
-	Deposit  int    `json:"deposit"`
-	ActorID  string `json:"actor_id"`
-}
-
 type Task struct {
+	unissued    bool
 	Floor       *int     `json:"floor,omitempty"`
 	Fees        []string `json:"fees,omitempty"`
 	Missing     int      `json:"missing,omitempty"`
@@ -231,27 +216,25 @@ type Task struct {
 	Description string   `json:"description"`
 	Amount      *int     `json:"amount,omitempty"`
 	BillID      int      `json:"bill_id,omitempty"`
-	OverdueDays int      `json:"overdue_days,omitempty"`
 	FollowUp    string   `json:"follow_up_date,omitempty"`
 	Archived    bool     `json:"archived"`
 }
 type TaskPage struct {
-	LeaseCount    int    `json:"lease_count"`
-	TodayMissing  int    `json:"today_missing"`
-	ReadingUnits  int    `json:"reading_units"`
-	OverdueCount  int    `json:"overdue_count"`
-	Rows          []Task `json:"rows"`
-	Total         int    `json:"total"`
-	TodayCount    int    `json:"today_count"`
-	Missing       int    `json:"missing"`
-	Unissued      int    `json:"unissued"`
-	Overdue       int    `json:"overdue"`
-	OverdueLeases int    `json:"overdue_leases"`
-	Longest       int    `json:"longest"`
-	Credit        int    `json:"credit"`
-	Deposits      int    `json:"deposits"`
-	PendingCount  int    `json:"pending_count"`
-	PendingRefund int    `json:"pending_refund"`
+	LeaseCount        int    `json:"lease_count"`
+	TodayMissing      int    `json:"today_missing"`
+	ReadingUnits      int    `json:"reading_units"`
+	OutstandingCount  int    `json:"outstanding_count"`
+	Rows              []Task `json:"rows"`
+	Total             int    `json:"total"`
+	TodayCount        int    `json:"today_count"`
+	Missing           int    `json:"missing"`
+	Unissued          int    `json:"unissued"`
+	Outstanding       int    `json:"outstanding"`
+	OutstandingLeases int    `json:"outstanding_leases"`
+	Credit            int    `json:"credit"`
+	Deposits          int    `json:"deposits"`
+	PendingCount      int    `json:"pending_count"`
+	PendingRefund     int    `json:"pending_refund"`
 }
 type TasksQuery struct {
 	GroupByLease bool   `form:"group_by_lease"`

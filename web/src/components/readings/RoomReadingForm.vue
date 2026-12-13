@@ -163,7 +163,7 @@ async function submit(advance = false, defer = false) {
       ><span>{{ room.scheduled_date }} · {{ title }} · 租约 #{{ room.tenant_id }}</span>
     </p>
     <template v-if="preview">
-      <p class="hint">本次变更会影响已出账费用，原始账单与收款流水会保留。</p>
+      <p class="hint">本次变更会影响已出账费用，原始账单与收款记录会保留。</p>
       <ReadingChanges v-if="preview.changes" :changes="preview.changes" :extra="preview.extra" />
       <p v-else>提交后由房东确认金额，核对前原读数继续有效。</p>
       <SharedHandover v-if="preview.handover" v-model="shared" :data="preview.handover" />
@@ -188,12 +188,13 @@ async function submit(advance = false, defer = false) {
             room.readings.some((l) => l.meter_item.calc_type === 'DIFFERENCE')
           "
           class="field"
-          ><span>记录类型</span>
-          <select v-model="kind">
-            <option :value="room.kind">{{ title }}</option>
-            <option value="REPLACE">更换表具</option>
-            <option value="RATE">换价分界</option>
-          </select>
+        >
+          <span>记录类型</span>
+          <el-select v-model="kind" aria-label="记录类型">
+            <el-option :value="room.kind" :label="title" />
+            <el-option value="REPLACE" label="更换表具" />
+            <el-option value="RATE" label="换价分界" />
+          </el-select>
         </label>
         <label class="field"
           ><span>实际抄表日</span

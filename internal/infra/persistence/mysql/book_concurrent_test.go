@@ -42,30 +42,9 @@ func TestConcurrentCollections(t *testing.T) {
 			)
 			uid := billing.Unit{UnitID: v.UnitID}
 			q := billing.Lease{Unit: uid, TenantID: v.ID}
-			rows, err := svc.Preview(ctx, &billing.BillQuery{Unit: uid})
-			if err != nil || len(rows) == 0 {
-				t.Fatal(rows, err)
-			}
-			if _, err = svc.Generate(
-				ctx,
-				&billing.GenerateCommand{
-					Unit:      uid,
-					RequestID: "first",
-					Selections: []billing.Selection{
-						{
-							RoomID:      v.RoomID,
-							TenantID:    v.ID,
-							Date:        rows[0].Date,
-							PreviewHash: rows[0].PreviewHash,
-						},
-					},
-				},
-			); err != nil {
-				t.Fatal(err)
-			}
 			before, err := svc.Account(ctx, &q)
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || len(before.Bills) != 1 {
+				t.Fatal(before, err)
 			}
 			bill := before.Bills[0]
 			start := make(chan struct{})
@@ -83,7 +62,6 @@ func TestConcurrentCollections(t *testing.T) {
 							Unit:      uid,
 							TenantID:  v.ID,
 							RequestID: id,
-							Channel:   "BANK",
 							Amount:    50000,
 							Revision:  before.Revision,
 							Allocations: []rentbill.Allocation{
@@ -133,7 +111,6 @@ func TestCheckoutRollsBackFinancialAndRoomChanges(t *testing.T) {
 			TenantID:    v.ID,
 			RequestID:   "deposit",
 			Amount:      v.Deposit,
-			Channel:     "BANK",
 			Revision:    before.Revision,
 			Allocations: []rentbill.Allocation{{Amount: v.Deposit}},
 		},
@@ -181,7 +158,7 @@ func TestCheckoutRollsBackFinancialAndRoomChanges(t *testing.T) {
 		t.Fatal(r, err)
 	}
 	state, err := svc.Account(ctx, &q)
-	if err != nil || len(state.Payments) != 1 || len(state.Bills) != 0 ||
+	if err != nil || len(state.Payments) != 1 || len(state.Bills) != 1 || state.Outstanding != v.MonthlyRent ||
 		*state.DepositBalance != v.Deposit ||
 		len(state.Settlements) != 0 {
 		t.Fatal(state, err)
@@ -218,29 +195,9 @@ func TestCheckoutAndCollectionRace(t *testing.T) {
 	repos := NewRepositoryFactory(db).Repositories()
 	service := billing.NewService(repos.Books, repos.RentBill, repos.Room, repos.Unit, repos.RBAC)
 	id := billing.Lease{Unit: billing.Unit{UnitID: v.UnitID}, TenantID: v.ID}
-	rows, err := service.Preview(ctx, &billing.BillQuery{Unit: id.Unit})
-	if err != nil || len(rows) == 0 {
-		t.Fatal(rows, err)
-	}
-	choice := billing.Selection{
-		RoomID:      v.RoomID,
-		TenantID:    v.ID,
-		Date:        rows[0].Date,
-		PreviewHash: rows[0].PreviewHash,
-	}
-	if _, err = service.Generate(
-		ctx,
-		&billing.GenerateCommand{
-			Unit:       id.Unit,
-			RequestID:  "issue",
-			Selections: []billing.Selection{choice},
-		},
-	); err != nil {
-		t.Fatal(err)
-	}
 	before, err := service.Account(ctx, &id)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(before.Bills) != 1 {
+		t.Fatal(before, err)
 	}
 	bill := before.Bills[0]
 	charge := &billing.PaymentCommand{
@@ -248,7 +205,6 @@ func TestCheckoutAndCollectionRace(t *testing.T) {
 		RequestID:   "pay",
 		TenantID:    v.ID,
 		Amount:      2000,
-		Channel:     "WECHAT",
 		Revision:    before.Revision,
 		Allocations: []rentbill.Allocation{{BillID: bill.ID, Version: bill.Version, Amount: 2000}},
 	}

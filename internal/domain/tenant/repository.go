@@ -17,12 +17,15 @@ type Handover struct {
 
 // SaveOptions binds a lease change to its preview and the state read by it.
 type SaveOptions struct {
-	Action    string
-	ActorID   string
-	RequestID string
-	Digest    string
-	Revision  string
-	CheckFees bool
+	Action           string
+	ActorID          string
+	RequestID        string
+	Digest           string
+	Revision         string
+	CheckFees        bool
+	FirstTotal       int
+	CollectOnCheckIn bool
+	PaymentRemark    string
 }
 
 type Repository interface {

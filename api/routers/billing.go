@@ -85,7 +85,8 @@ func LeaseAccountHandler(s *billing.Service) gin.HandlerFunc {
 }
 
 // CollectHandler godoc
-// @Summary 登记分笔收款、分配或押金处理
+// @Summary 登记收款或处理押金
+// @Description 服务端以确认时间记账，无需提交渠道和到账时间。账单分配可省略费用项，押金分配仅房东可用。
 // @Tags rent_bill
 // @Produce json
 // @Param unit_id path int true "unit_id"
@@ -164,6 +165,22 @@ func ReissueBillHandler(s *billing.Service) gin.HandlerFunc {
 	)
 }
 
+// RegenerateBillHandler godoc
+// @Summary 按详情预览原子替换无资金记录的账单
+// @Tags rent_bill
+// @Produce json
+// @Param rent_bill_id path int true "rent_bill_id"
+// @Accept json
+// @Param request body billing.BillAction true "请求号、原单版本及详情中 regeneration.preview_hash"
+// @Success 200 {object} ginutils.Ret[rentbill.Result]
+// @Security BearerAuth
+// @Router /rent-bills/{rent_bill_id}/regenerate [post]
+func RegenerateBillHandler(s *billing.Service) gin.HandlerFunc {
+	return billingHandler(func(ctx context.Context, req *billing.BillAction) (rentbill.Result, error) {
+		return s.MutateBill(ctx, "regenerate", req)
+	})
+}
+
 // AdjustBillHandler godoc
 // @Summary 调整费用或免收项目
 // @Tags rent_bill
@@ -238,6 +255,7 @@ func ReversePaymentHandler(s *billing.Service) gin.HandlerFunc {
 
 // RefundPaymentHandler godoc
 // @Summary 按原始收款登记实际退款
+// @Description 传入 bill_id 将退款限定在该账单的实收范围内，押金不参与退款。
 // @Tags rent_bill
 // @Produce json
 // @Param payment_id path int true "payment_id"

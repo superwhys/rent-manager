@@ -69,6 +69,26 @@ func TestMeterReadingTasksFollowLease(t *testing.T) {
 	}
 }
 
+func TestMissingOpeningAfterCheckInOnlyNeedsReading(t *testing.T) {
+	b := testHomeBook()
+	b.Lease.Terms[0].Items = []tenant.Fee{{ID: 20, CalcType: meteritem.CalcTypeDifference, Code: "电"}}
+	if err := b.IssueFirstBill(tenant.SaveOptions{FirstTotal: 600000}, fixedHomeNow); err != nil {
+		t.Fatal(err)
+	}
+	s := newHomeTestService([]*unit.Unit{{ID: 1, AccountID: testAccountID10}}, nil, []*rentbill.Book{b}, nil, &fakeHomeRbacService{})
+	ctx := app.SetAccountIDToContext(t.Context(), testAccountID10)
+	query := &TasksQuery{Kind: "unissued", From: b.Lease.StartDate, To: b.Lease.StartDate}
+	page, err := s.GetTasks(ctx, query)
+	if err != nil || page.Total != 0 || page.Unissued != 0 {
+		t.Fatal("表底被列为待开账单", page, err)
+	}
+	query.Kind = "read"
+	page, err = s.GetTasks(ctx, query)
+	if err != nil || page.Total != 1 || page.Rows[0].Missing != 1 || page.Rows[0].Amount != nil {
+		t.Fatal(page, err)
+	}
+}
+
 func TestMissingHistoricalRentWithoutReading(t *testing.T) {
 	b := testHomeBook()
 	s := newHomeTestService(
@@ -111,7 +131,7 @@ func TestExpiredLeaseStillHasCollectionTasks(t *testing.T) {
 	)
 	ctx := app.SetAccountIDToContext(t.Context(), testAccountID10)
 	tasks, err := s.GetTasks(ctx, &TasksQuery{Kind: "collect"})
-	if err != nil || tasks.Total != 1 || !tasks.Rows[0].Archived || tasks.Overdue != 10000 {
+	if err != nil || tasks.Total != 1 || !tasks.Rows[0].Archived || tasks.Outstanding != 10000 {
 		t.Fatal(tasks, err)
 	}
 }

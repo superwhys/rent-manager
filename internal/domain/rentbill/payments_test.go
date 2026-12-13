@@ -107,6 +107,58 @@ func TestDepositAndRefund(t *testing.T) {
 	}
 }
 
+func TestDepositReturnDoesNotReopenCollection(t *testing.T) {
+	b := newBook(1)
+	now := time.Now()
+	collect := func(n int) error {
+		return b.Receive(&Payment{Amount: n, OccurredAt: now, Allocations: []Allocation{{Amount: n}}}, now)
+	}
+	if err := collect(10000); err != nil {
+		t.Fatal(err)
+	}
+	if err := collect(b.Lease.Deposit - 10000); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.UseDeposit(DepositReturn, 10000, "退押", "", "owner", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := collect(10000); !errors.Is(err, ErrDepositBalance) {
+		t.Fatal("退还部分押金后仍允许重复收押", err)
+	}
+	if b.DepositReceived() != b.Lease.Deposit || b.DepositBalance() != b.Lease.Deposit-10000 {
+		t.Fatal(b.Payments)
+	}
+}
+
+func TestRefundBillIsLimitedToTargetOfCombinedReceipt(t *testing.T) {
+	b := newBook(1)
+	now := time.Now()
+	plan, _ := b.Plan()
+	for i := range 2 {
+		bill, err := b.Issue(plan.Groups[i], "", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bill.ID, bill.Items[0].ID = i+1, i+1
+	}
+	p := &Payment{Amount: 450000, OccurredAt: now, Allocations: []Allocation{
+		{BillID: 1, Amount: 200000}, {BillID: 2, Amount: 200000}, {Amount: 50000},
+	}}
+	if err := b.Receive(p, now); err != nil {
+		t.Fatal(err)
+	}
+	p.ID = 1
+	if err := b.RefundBill(1, 2, 130000, "退款", "房东", now); err != nil {
+		t.Fatal(err)
+	}
+	if b.Bill(1).Balance() != 0 || b.Bill(2).Balance() != 130000 || b.DepositBalance() != 50000 {
+		t.Fatal("退款影响了其他账单或押金")
+	}
+	if err := b.RefundBill(1, 2, 70001, "退款", "房东", now); !errors.Is(err, ErrRefundAmount) {
+		t.Fatal(err)
+	}
+}
+
 func TestRefundDoesNotWaiveDebt(t *testing.T) {
 	b := newBook(1)
 	now := time.Now()

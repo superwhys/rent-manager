@@ -16,6 +16,8 @@ const props = defineProps<{
   initialRoom?: number
   allowPrice: boolean
   allowReadings: boolean
+  owner: boolean
+  allowCollect: boolean
   saving: boolean
   error: string
 }>()
@@ -61,6 +63,15 @@ const meters = computed(
   () => selected.value?.meter_items.filter((item) => item.calc_type === 'DIFFERENCE') ?? [],
 )
 const preview = shallowRef<Preview>()
+const paymentRemark = shallowRef('')
+const canCollect = computed(
+  () =>
+    creating &&
+    preview.value &&
+    preview.value.first_total > 0 &&
+    props.allowCollect &&
+    (props.owner || !preview.value.deposit_amount),
+)
 const checking = shallowRef(false)
 const problem = shallowRef('')
 const depositAmount = computed(() => {
@@ -120,8 +131,9 @@ function input(): LeaseInput {
     openings,
   }
 }
-async function submit() {
+async function submit(collect?: boolean) {
   if (props.saving || checking.value) return
+  if ((collect && !canCollect.value) || (canCollect.value && collect === undefined)) return
   problem.value = ''
   if (!validPhone(draft.phone)) {
     problem.value = '请填写有效联系电话'
@@ -142,6 +154,10 @@ async function submit() {
   try {
     const body = input()
     if (preview.value) {
+      if (creating) {
+        body.collect_on_check_in = !!collect
+        if (collect) body.payment_remark = paymentRemark.value.trim()
+      }
       emit('save', {
         type: creating ? 'create' : adjusting ? 'terms' : 'renew',
         body: {
@@ -163,7 +179,11 @@ async function submit() {
 </script>
 
 <template>
-  <form class="stack" @submit.prevent="submit">
+  <form
+    class="stack"
+    :class="{ 'check-in-confirm': creating && preview }"
+    @submit.prevent="submit()"
+  >
     <div v-if="tenant" class="lease-info">
       <strong>{{ leaseTitle(tenant) }}</strong>
       <span>{{ tenant.start_date }} 至 {{ tenant.end_date }}</span>
@@ -180,6 +200,7 @@ async function submit() {
       :preview="preview"
       :previous-end="tenant?.end_date"
       :adjusting="adjusting"
+      :room-no="selected?.room_no"
     />
     <fieldset v-else class="stack lease-fields" :disabled="checking || saving">
       <div v-if="creating" class="field">
@@ -296,7 +317,7 @@ async function submit() {
               required
             />
             <small v-if="depositAmount !== undefined"
-              >约定押金 {{ formatMoney(depositAmount) }}，实际收取时另记。</small
+              >约定押金 {{ formatMoney(depositAmount) }}</small
             >
           </label>
         </div>
@@ -342,6 +363,19 @@ async function submit() {
         ><span>备注（选填）</span><textarea v-model="draft.remark" rows="2" maxlength="500" />
       </label>
     </fieldset>
+    <template v-if="creating && preview && preview.first_total">
+      <label v-if="canCollect" class="field">
+        <span>收款备注（选填）</span>
+        <input v-model="paymentRemark" :disabled="saving" maxlength="255" />
+      </label>
+      <p class="hint">
+        {{
+          canCollect
+            ? '两种方式都会入住并开单。款项未收齐时选「暂未收款」，稍后分次登记。'
+            : '确认后自动生成首期账单，本次不登记收款。'
+        }}
+      </p>
+    </template>
     <p v-if="problem || error" role="alert" class="form-error">{{ problem || error }}</p>
     <div class="dialog-actions">
       <button
@@ -352,7 +386,13 @@ async function submit() {
       >
         {{ preview ? '返回修改' : '取消' }}
       </button>
-      <el-button native-type="submit" type="primary" :loading="saving || checking">{{
+      <template v-if="canCollect">
+        <el-button :disabled="saving" @click="submit(false)">暂未收款</el-button>
+        <el-button type="primary" :disabled="saving" @click="submit(true)"
+          >确认入住并收款</el-button
+        >
+      </template>
+      <el-button v-else native-type="submit" type="primary" :loading="saving || checking">{{
         label
       }}</el-button>
     </div>
@@ -360,6 +400,17 @@ async function submit() {
 </template>
 
 <style scoped>
+.check-in-confirm {
+  gap: 0.8rem;
+}
+@media (max-width: 480px) {
+  .check-in-confirm .dialog-actions > * {
+    flex: 1 1 auto;
+  }
+  .check-in-confirm .dialog-actions > :nth-child(3) {
+    flex-basis: 100%;
+  }
+}
 .lease-fields {
   border: 0;
   padding: 0;

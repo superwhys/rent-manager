@@ -66,8 +66,8 @@ func ListTenantHandler(service *apptenant.Service) gin.HandlerFunc {
 }
 
 // CreateTenantHandler godoc
-// @Summary 登记入住并同步房态
-// @Description 租客姓名和联系电话均为选填，可在入住后补录。
+// @Summary 登记入住并生成首期账单
+// @Description 姓名和电话选填。collect_on_check_in 为 true 时按预览合计登记收款，押金单独记账且仅限房东收取。默认仅开单。
 // @Tags tenant
 // @Produce json
 // @Param unit_id path int true "房源ID"

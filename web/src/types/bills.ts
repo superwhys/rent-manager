@@ -2,7 +2,7 @@ import type { MeterReadingLine } from '@/types/readings'
 import type { Charge } from '@/types/tenants'
 
 export type BillStatus = 'UNPAID' | 'PAID' | 'CANCELLED'
-export type BillFilter = BillStatus | 'OVERDUE' | 'PARTIAL' | 'CREDIT' | ''
+export type BillFilter = 'UNPAID' | 'PAID' | ''
 
 export interface RentBill {
   id: number
@@ -12,12 +12,7 @@ export interface RentBill {
   room_id: number
   period_month: string
   scheduled_date: string
-  notified_date: string
-  due_date: string
-  days_overdue: number
   replaces_id?: number
-  follow_up?: string
-  follow_up_date?: string
   base_rent: number
   meter_fee: number
   fixed_fee: number
@@ -44,13 +39,10 @@ export interface BillItem {
   adjustments: { at: string; reason: string; delta: number; basis?: BillLine }[]
 }
 export interface RentBillDetail extends RentBill {
+  unit_id?: number
   rent_payment_months?: number
   deposit_months?: number
-  cash?: number
-  internal?: number
-  other_balance?: number
-  history?: Pick<Payment, 'kind' | 'amount' | 'occurred_at' | 'id' | 'channel'>[]
-  follow_ups?: { actor_id: string; date: string; at: string; note: string }[]
+  regeneration?: { amount: number; preview_hash: string }
   review_required?: boolean
   items?: BillItem[]
   meter_readings: MeterReadingLine[] | null
@@ -114,12 +106,10 @@ export interface Payment {
   id: number
   kind: string
   amount: number
-  channel: string
   occurred_at: string
   created_at: string
   reason?: string
   original_id?: number
-  actor_id: string
   allocations: Allocation[]
 }
 
@@ -183,15 +173,10 @@ export interface LeaseAccount {
   }[]
 }
 
-export type BillAction = 'cancel' | 'reissue' | 'adjustments' | 'notify-record' | 'follow-up'
+export type BillAction = 'regenerate' | 'adjustments'
 
 export interface MoneyInput {
-  channel?: string
   amount: number
   reason?: string
-  occurred_at?: string
-  allocations?: Allocation[]
-  action?: 'RECEIPT' | 'OFFSET' | 'TRANSFER' | 'DEDUCTION' | 'DEPOSIT_RETURN'
-  target_bill_id?: number
-  source_bill_id?: number
+  allocations: Allocation[]
 }

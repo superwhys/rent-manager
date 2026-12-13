@@ -63,7 +63,7 @@ const tasks = computed(() => {
           : row.kind === 'issue'
             ? 'receipt'
             : 'wallet',
-    tone: row.overdue_days ? 'orange' : row.kind === 'read' ? 'blue' : 'green',
+    tone: row.kind === 'collect' ? 'orange' : row.kind === 'read' ? 'blue' : 'green',
     text: `${row.date} · ${row.description}${row.amount == null ? '' : ' · ' + formatMoney(row.amount)}${rows.length > 1 ? ' · 另有 ' + (rows.length - 1) + ' 项' : ''}`,
     to: taskRoute(row),
   }))
@@ -158,11 +158,12 @@ onMounted(() => load())
         <button v-if="data.report.unit_count" class="panel" @click="taskKind = 'unissued'">
           <span>应出未出</span><b>{{ data.tasks.unissued }} 户</b><small>查看缺项与账期</small>
         </button>
-        <button v-if="data.report.unit_count" class="panel" @click="taskKind = 'overdue'">
-          <span>全部逾期</span><b class="amount overdue">{{ formatMoney(data.tasks.overdue) }}</b
+        <button v-if="data.report.unit_count" class="panel" @click="taskKind = 'collect'">
+          <span>全部待收</span
+          ><b class="amount outstanding">{{ formatMoney(data.tasks.outstanding) }}</b
           ><small
-            >{{ data.tasks.overdue_leases }} 户 {{ data.tasks.overdue_count }} 笔 · 最久
-            {{ data.tasks.longest }} 天</small
+            >{{ data.tasks.outstanding_leases }} 户 {{ data.tasks.outstanding_count }} 笔 ·
+            含往月欠款</small
           >
         </button>
         <button v-if="data.report.deposit_units" class="panel" @click="taskKind = 'checkout'">
@@ -312,7 +313,7 @@ onMounted(() => load())
   color: var(--text-secondary);
   font-size: 0.82rem;
 }
-.daily .overdue {
+.daily .outstanding {
   color: var(--orange);
 }
 @media (max-width: 640px) {

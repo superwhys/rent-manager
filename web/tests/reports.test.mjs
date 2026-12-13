@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { totals, reportCSV, cashCSV, cashEntries, settlementCSV } from '../src/utils/reports.ts'
+import { totals, reportCSV, settlementCSV } from '../src/utils/reports.ts'
 
 test('月度报表合计以分相加，CSV 按元输出并保留两位小数', () => {
   const months = [
@@ -32,30 +32,30 @@ test('月度报表合计以分相加，CSV 按元输出并保留两位小数', (
   assert.equal(csv[0], '\uFEFF')
   assert.equal(
     csv.split('\r\n')[1],
-    '2026-11,1000.00,2.23,0.00,1002.23,1002.23,0.00,1,0,0.00,0.00,0,0.00',
+    '2026-11,1000.00,2.23,0.00,1002.23,1002.23,0.00,1,0,0.00,0,0.00,0.00,0.00,0.00',
   )
 })
 
-test('到账导出保留筛选、负数和含押金净变动，保护表格文本', () => {
-  const rows = [
+test('汇总仅含月度收入，有权限时附押金收退', () => {
+  const months = [
     {
-      id: 5,
-      actor_id: 'operator',
-      channel: 'BANK',
-      date: '2026-12-01',
-      unit_name: '=SUM(1,1)',
-      room_no: '101',
-      tenant_id: 123,
-      income: 50000,
-      deposit: -120000,
+      period_month: '2026-12',
+      base_rent: 0,
+      meter_fee: 0,
+      fixed_fee: 0,
+      received: 0,
+      unpaid: 0,
+      paid_count: 0,
+      unpaid_count: 0,
+      income: 55000,
+      refunded: 5000,
+      net_income: 50000,
+      deposit_in: 20000,
+      deposit_out: 120000,
     },
-    { id: 6, actor_id: 'someone', channel: 'CASH', date: '2026-11-01' },
   ]
-  const result = cashEntries(rows, '2026-12', 'BANK', 'operator')
-  assert.equal(result.length, 1)
-  assert.ok(cashCSV(result).includes(`"'=SUM(1,1)"`))
-  assert.ok(cashCSV(result).includes('500.00,-1200.00,-700.00'))
-  assert.doesNotMatch(cashCSV(result, false), /押金|1200.00|700.00/)
+  assert.doesNotMatch(reportCSV(months), /押金|收押|退押|1200.00|逾期|渠道|流水|登记人/)
+  assert.match(reportCSV(months, true), /550.00,50.00,500.00,200.00,1200.00$/)
 })
 
 test('结算凭据保留当时金额和编号，不导出内部备注', () => {
@@ -86,6 +86,6 @@ test('结算凭据保留当时金额和编号，不导出内部备注', () => {
   assert.ok(csv.startsWith('\uFEFF'))
   assert.match(csv, /17,"房租",2026-11-15,2026-12-14,2200.00,2200.00/)
   assert.match(csv, /1200.00,0.00,700.00,100.00/)
-  assert.match(csv, /本次流水编号,18,19/)
+  assert.doesNotMatch(csv, /流水编号/)
   assert.doesNotMatch(csv, /内部/)
 })

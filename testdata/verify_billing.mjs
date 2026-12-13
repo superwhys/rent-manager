@@ -1,15 +1,6 @@
 // V2 independent local API scenarios. Creates uniquely named demo data, never resets a database.
 import assert from 'node:assert/strict'
-import {
-  login,
-  logout,
-  monthDay,
-  today,
-  later,
-  read,
-  requestID,
-  selection,
-} from './demo_client.mjs'
+import { login, logout, monthDay, later, read, requestID, selection } from './demo_client.mjs'
 
 const suffix = requestID().slice(0, 6)
 const day = (offset) => monthDay(offset, 15)
@@ -83,7 +74,6 @@ try {
         revision: journal.revision,
         allocations,
         amount: allocations.reduce((a, b) => a + b.amount, 0),
-        channel: 'WECHAT',
         request_id: requestID(),
       },
       code,
@@ -109,15 +99,27 @@ try {
   }
   const a = await plan(tenantA.id)
   const b = await plan(tenantB.id)
+  const initialA = await account(tenantA)
+  const initialB = await account(tenantB)
+  for (const [journal, total] of [
+    [initialA, 200000],
+    [initialB, 600000],
+  ]) {
+    assert.equal(journal.bills.length, 1)
+    assert.equal(journal.bills[0].scheduled_date, dates[0])
+    assert.equal(journal.outstanding, total)
+    assert.equal(journal.deposit_received, 0)
+    assert.equal(journal.payments.length, 0)
+  }
   assert.deepEqual(
     a.map((g) => g.amount),
-    [200000, 206000, 204000, 208000, 205000, 207000, 6000],
+    [206000, 204000, 208000, 205000, 207000, 6000],
   )
   assert.deepEqual(
     b.map((g) => g.amount),
-    [600000, 6000, 4000, 608000, 5000, 7000, 6000],
+    [6000, 4000, 608000, 5000, 7000, 6000],
   )
-  assert.equal(b[3].lines.filter((line) => line.kind === 'RENT').length, 3)
+  assert.equal(b[2].lines.filter((line) => line.kind === 'RENT').length, 3)
   const results = await issue([...a, ...b])
   for (const item of results)
     assert.ok(!item.error && item.bill_ids.length === 1, JSON.stringify(item))
@@ -158,13 +160,11 @@ try {
     await pay(tenantB, restricted, [{ bill_id: 0, amount: 100 }], agent, 207022)
     const target = restricted.bills[3]
     await act(target, 'cancel', { reason: '测试拒绝' }, 207022, agent)
-    await act(target, 'notify-record', { notified_date: today }, 207022, agent)
-    await act(target, 'follow-up', { reason: '权限测试' }, 207022, agent)
+    await act(target, 'regenerate', { preview_hash: 'x' }, 207022, agent)
     await agent(base + '/rent-bills/preview', 'POST', { tenant_id: tenantB.id }, 207022)
     priorRequest = {
       tenant_id: tenantB.id,
       amount: 208000,
-      channel: 'BANK',
       request_id: requestID(),
       revision: restricted.revision,
       allocations: [part(target, 208000)],
@@ -177,7 +177,8 @@ try {
     assert.equal(limitedDetail.meter_readings.length, 1)
     const limitedReport = await agent('/home/report?unit_id=' + unit.id)
     assert.equal(limitedReport.deposit_units, 0)
-    assert(limitedReport.cash.every((e) => !e.deposit && !e.room_no))
+    assert(!('cash' in limitedReport))
+    assert(limitedReport.months.every((e) => !e.deposit_in && !e.deposit_out))
     await agent('/units/' + unit.id + '/tenants', 'GET', undefined, 207022)
     await agent(base + '/meter-readings', 'GET', undefined, 207022)
     const afterPay = await account(tenantB)
@@ -191,19 +192,13 @@ try {
       { request_id: requestID(), reason: '权限测试', revision: afterPay.revision },
       207022,
     )
-    await act(paid, 'notify-record', { notified_date: later(-5), due_date: later(-3) })
-    for (const reason of ['已电话联系', '已约下次补交']) {
-      const data = await call('/rent-bills/' + paid.id)
-      await act(data, 'follow-up', { reason, follow_up_date: later(2) })
-    }
-    const followed = await call('/rent-bills/' + paid.id)
-    assert.equal(followed.follow_ups.length, 2)
-    assert.equal(followed.due_date, later(-3))
-    const late = await call('/home/tasks?unit_id=' + unit.id + '&kind=overdue')
-    assert.equal(late.overdue, 400000)
-    assert.equal(late.rows[0].overdue_days, 3)
-    assert.equal(late.overdue_leases, 1)
-    console.log('代收权限、合并到账分配和逾期余额通过')
+    const pending = await call('/home/tasks?unit_id=' + unit.id + '&kind=collect')
+    assert.equal(pending.outstanding, 2472000 - 600000 - 208000)
+    assert.equal(pending.rows.find((t) => t.bill_id === paid.id).amount, 400000)
+    assert.equal(pending.outstanding_count, 13)
+    assert.equal(pending.outstanding_leases, 2)
+    assert(pending.rows.every((t) => t.description === '待收款' && !t.follow_up_date))
+    console.log('代收权限、合并到账分配和往月待收通过')
   } finally {
     await call(grant, 'DELETE', { role_ids: [role.id] })
   }
@@ -212,12 +207,12 @@ try {
   await agent('/rent-bills/' + priorRequest.allocations[0].bill_id, 'GET', undefined, 207022)
   await agent('/home/report?unit_id=' + unit.id, 'GET', undefined, 207022)
   const firstBill = (await account(tenantA)).bills[0]
-  await act(firstBill, 'cancel', { reason: '误开测试' })
-  const corrected = await plan(tenantA.id)
-  assert.equal(corrected.length, 1)
-  const cancelled = (await account(tenantA)).bills[0]
-  await act(cancelled, 'reissue', { preview_hash: corrected[0].preview_hash })
+  const preview = await call('/rent-bills/' + firstBill.id)
+  assert.equal(preview.regeneration.amount, firstBill.total_amount)
+  await act(firstBill, 'regenerate', { preview_hash: '已失效' }, 206017)
+  await act(firstBill, 'regenerate', { preview_hash: preview.regeneration.preview_hash })
   const journal = await account(tenantA)
+  assert.equal(journal.bills[0].status, 'CANCELLED')
   const replacement = journal.bills.at(-1)
   assert.equal(replacement.replaces_id, firstBill.id)
   await act(replacement, 'adjustments', {
@@ -226,14 +221,14 @@ try {
     reason: '定向免租',
   })
   assert.equal((await plan(tenantA.id)).length, 0)
-  console.log('取消重开和单项免收通过')
+  console.log('原子重新生成和单项免收通过')
   const c = await enterRoom(await room('103'), 3)
   await read(call, await slot(c, dates[2]), [{ ...reading(160), combine_gap: true }])
   const combined = (await plan(c.id)).find((g) => g.scheduled_date === dates[2])
   assert.equal(combined.amount, 6000)
   await issue([combined])
   const prev = await account(c)
-  await pay(c, prev, [part(prev.bills[0])])
+  await pay(c, prev, [part(prev.bills[0]), part(prev.bills[1])])
   const adjusted = await using(c, 1, 130, { confirm_changes: true, transfer_credit: true })
   assert.equal(adjusted.preview.changes[0].delta, -3000)
   assert.equal(adjusted.preview.extra[0].amount, 3000)
@@ -245,7 +240,7 @@ try {
     updated.bills.reduce((sum, b) => sum + b.meter_fee, 0),
     6000,
   )
-  assert.equal(updated.bills[0].meter_readings[0].usage_amount, 60)
+  assert.equal(updated.bills[1].meter_readings[0].usage_amount, 60)
   const adjustedAgain = await using(c, 1, 135, { confirm_changes: true, transfer_credit: true })
   assert.deepEqual(adjustedAgain.preview.changes.map((row) => row.delta).sort(), [-500, 500])
   assert.equal(adjustedAgain.preview.transferable, 500)
@@ -303,8 +298,8 @@ try {
   await issue(rentOnly)
   assert.equal((await dayPlan()).length, 0)
   const prior = await call(base + '/rent-bills/summary?tenant_id=' + split.id + '&limit=1')
-  assert.equal(prior.amount, 201000)
-  assert.equal(prior.total, 2)
+  assert.equal(prior.amount, 401000)
+  assert.equal(prior.total, 3)
   assert.equal(prior.bills.length, 1)
   const meterRows = await call(base + '/rent-bills?fee_kind=METER&tenant_id=' + split.id)
   assert.equal(meterRows.length, 1)
@@ -325,7 +320,6 @@ try {
   console.log('一户缺表不阻断其他户，先开水电仍可查漏租金，后补零用量不催收')
   const priced = await enterRoom(await room('105', false), 3)
   const planned = await plan(priced.id)
-  await issue([planned[0]])
   const priceBody = {
     tenant_id: priced.id,
     room_id: priced.room_id,
@@ -360,7 +354,7 @@ try {
   assert.equal(changed.renewals.length, 0)
   assert.equal(changed.deposit_amount, 200000)
   assert.equal(changed.terms[1].payment_from, 3)
-  await issue([planned[1]], 206018)
+  await issue([planned[0]], 206018)
   const pending = await account(priced)
   assert.equal(pending.bills[0].total_amount, 600000)
   await act(pending.bills[0], 'adjustments', {
@@ -372,7 +366,7 @@ try {
   assert.equal(applied.bills[0].items[1].original.amount, 200000)
   assert.equal(applied.bills[0].items[1].amount, 220000)
   assert.equal(applied.changes.length, 0)
-  await issue([planned[1]], 206017)
+  await issue([planned[0]], 206017)
   assert.deepEqual(
     (await plan(priced.id)).map((row) => row.amount),
     [440000, 220000],
@@ -385,8 +379,6 @@ try {
     deposit_months: undefined,
     deposit_amount: 200000,
   })
-  const quote = await plan(d.id)
-  await issue([quote[0]])
   const beforeCheckout = await account(d)
   await pay(d, beforeCheckout, [{ bill_id: 0, amount: 200000 }])
   const out = base + '/tenants/' + d.id + '/checkout'
@@ -433,7 +425,6 @@ try {
   assert(initial.outstanding > 0 && initial.outstanding < 200000)
   const body = {
     ...inProgress,
-    channel: 'BANK',
     offsets: [{ bill_id: beforeCheckout.bills[0].id, amount: initial.outstanding }],
     deposit_refund: 200000 - initial.outstanding,
   }
@@ -465,7 +456,6 @@ try {
     ...inProgress,
     version: (await call(base + '/tenants/' + d.id)).version,
     deposit_refund: body.deposit_refund,
-    channel: 'BANK',
   }
   const secondQuote = await call(out + '/preview', 'POST', reminder)
   const done = await call(out, 'POST', {

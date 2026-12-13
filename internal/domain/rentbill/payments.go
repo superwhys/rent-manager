@@ -24,11 +24,11 @@ const (
 var (
 	ErrPaymentAmount  = xerr.New(209001, "请核对实收金额、各项分配和剩余应收")
 	ErrPaidTime       = xerr.New(209002, "到账时间须有效且不能晚于现在")
-	ErrPaymentSource  = xerr.New(209003, "未找到可更正的原始流水，或该流水已有后续处理")
+	ErrPaymentSource  = xerr.New(209003, "未找到可更正的款项，或该款项已有后续处理")
 	ErrRefundAmount   = xerr.New(209004, "金额超过原收款可退余额")
 	ErrDepositBalance = xerr.New(209005, "请核对约定押金、实际收押和可用余额")
 	ErrPaymentReason  = xerr.New(209006, "请填写原因，不超过 255 个字符")
-	ErrChannel        = xerr.New(209007, "请选择微信、支付宝、银行、现金或其他渠道")
+	ErrChannel        = xerr.New(209007, "收款渠道无效")
 )
 
 type Payment struct {
@@ -54,7 +54,7 @@ type Allocation struct {
 
 func validChannel(s string) bool {
 	switch s {
-	case "CASH", "BANK", "WECHAT", "ALIPAY", "OTHER":
+	case "", "CASH", "BANK", "WECHAT", "ALIPAY", "OTHER":
 		return true
 	}
 	return false
@@ -192,6 +192,7 @@ func (b *Book) Receive(p *Payment, now time.Time) error {
 	used := map[[2]int]bool{}
 	allocated := map[int]int{}
 	remaining := p.Amount
+	deposit := 0
 	for _, a := range p.Allocations {
 		if a.Amount <= 0 || a.Amount > remaining {
 			return ErrPaymentAmount
@@ -201,6 +202,7 @@ func (b *Book) Receive(p *Payment, now time.Time) error {
 			if a.ItemID != 0 {
 				return ErrPaymentAmount
 			}
+			deposit += a.Amount
 			rows = append(rows, a)
 			continue
 		}
@@ -227,6 +229,10 @@ func (b *Book) Receive(p *Payment, now time.Time) error {
 	}
 	if remaining != 0 {
 		return ErrPaymentAmount
+	}
+	// Refunding or offsetting a deposit never creates a new receivable.
+	if deposit > 0 && deposit > b.Lease.Deposit-b.DepositReceived() {
+		return ErrDepositBalance
 	}
 	p.Kind = Receipt
 	p.Allocations = rows
@@ -372,10 +378,11 @@ func (b *Book) Reverse(id int, reason, actor string, now time.Time) error {
 }
 
 func (b *Book) Refund(id, amount int, reason, actor string, now time.Time) error {
-	return b.refundFrom(id, 0, amount, reason, actor, now)
+	return b.RefundBill(id, 0, amount, reason, actor, now)
 }
 
-func (b *Book) refundFrom(id, billID, amount int, reason, actor string, now time.Time) error {
+// RefundBill restricts a combined receipt to one bill. A zero ID retains the original whole-receipt behavior.
+func (b *Book) RefundBill(id, billID, amount int, reason, actor string, now time.Time) error {
 	if !validReason(reason) {
 		return ErrPaymentReason
 	}
@@ -421,7 +428,7 @@ func (b *Book) refundFrom(id, billID, amount int, reason, actor string, now time
 			)
 			amount -= n
 		}
-		if left > n && billID == 0 {
+		if left > n {
 			covered = append(
 				covered,
 				Allocation{BillID: a.BillID, ItemID: a.ItemID, Amount: left - n},
@@ -600,7 +607,7 @@ func (b *Book) RefundCredit(billID, amount int, reason, actor string, now time.T
 		}
 		n = min(n, amount)
 		if n > 0 {
-			if err := b.refundFrom(p.ID, billID, n, reason, actor, now); err != nil {
+			if err := b.RefundBill(p.ID, billID, n, reason, actor, now); err != nil {
 				return err
 			}
 			amount -= n

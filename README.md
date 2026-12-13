@@ -7,11 +7,11 @@
 **V2 试用请新建独立空库，沿用原来的服务配置副本并更换数据库名。** 已有的按房间和自然月出账的库保留给原版。新旧前端和接口须成套使用。先阅读[演示和验证步骤](testdata/README.md)。
 
 1. 在「收费项」设置水费、电费或固定月费，创建房源和房间。房源默认项目只在新建房间时复制。已登记租约独立保存当时的价格、项目和费率。
-2. 在空房登记入住。姓名、电话选填。填写起止日、月租、押几付几和差值表起读数。核对费用预览，确认入住后预览首单，再登记实际收款。漏填表底会保留待办。
-3. 在「经营概览」看今日应办、未出费用和逾期。每户按起租日对月抄表。保存后可直接预览本户账单或继续抄下一户。当天也要交房租时，把上期水电与下一组预收房租合在一张单上。
-4. 在「租金账单」核对、开单、导出 PNG。登记线下通知和付款期限。到账时可分次收取、合收同一租约多张账单，押金单列。调账、转抵、冲正和实际退款各留记录。
-5. 在「租客管理」编辑资料、续租或单独调价。退租核对最后计租日、交接读数、押金与实收实退。资料不全可先交房，填原因与跟进日，再从「退租未结」继续。旧租客的欠款留在原租约。
-6. 「经营报表」分别查看按计划结算日的收缴进度和按实际发生日的到账流水。可按房源、时间、渠道和登记人筛选流水并导出 CSV。押金收退在经营款之外展示。
+2. 在空房登记入住。姓名、电话选填。填写起止日、月租、押几付几和差值表起读数。核对首期费用，收齐后选「确认入住并收款」，未收齐则选「暂未收款」。两种方式都会自动生成首单，押金单独记账。缺表底保留待办，首单不收水电。
+3. 在「经营概览」看今日应办、应出未出和全部待收。每户按起租日对月抄表。保存后可直接预览本户账单或继续抄下一户。当天也要交房租时，把上期水电与下一组预收房租合在一张单上。
+4. 在「租金账单」核对、开单、导出 PNG。点击本单「收款」，核对默认金额或修改为本次实收金额。系统自动分配并计算待收，收齐即结清。调整费用、重新生成、更正收款或登记退款在账单详情的「更多操作」办理。
+5. 在「租客管理」查看首单、补收押金、编辑资料、续租或单独调价。只收到部分入住款时，从首单和租客详情分别登记实际收到的租金与押金。退租核对最后计租日、交接读数、押金与实收实退。资料不全可先交房，填原因与跟进日，再从「退租未结」继续。旧租客的欠款留在原租约。
+6. 「经营报表」按房源和截止月份查看收缴进度。选择月份查看经营实收、退款、净到账及授权范围内的押金收退，可导出收缴汇总 CSV。
 7. 要委托他人管理，受托人从「账号设置」复制账号 ID。房东在「角色与授权」新建角色，按房源分配和撤销。同一房源多个角色的有效权限取并集。
 
 ### 押一付三示例
@@ -268,9 +268,10 @@ curl -X DELETE http://localhost:8080/api/auth/session \
 | GET | `/rooms/:room_id/rent-bills`、`/units/:unit_id/rent-bills` | 按房间、房源或租约筛选账单 |
 | GET | `/units/:unit_id/rent-bills/summary` | 返回当前页及完整筛选范围的金额与数量 |
 | POST | `/units/:unit_id/rent-bills/preview`、`/generate` | 预览、选择并分户出账 |
-| GET | `/rent-bills/:rent_bill_id` | 账单冻结明细、后续调整、分配及跟进记录 |
-| POST | `/rent-bills/:rent_bill_id/adjustments`、`/cancel`、`/reissue` | 差额、减免、取消和重开 |
-| POST | `/rent-bills/:rent_bill_id/notify-record`、`/follow-up` | 登记已通知与跟进，不发送消息 |
+| GET | `/rent-bills/:rent_bill_id` | 账单冻结明细、后续调整和可用的重新生成预览 |
+| POST | `/rent-bills/:rent_bill_id/adjustments`、`/cancel`、`/reissue` | 差额、减免及兼容旧版的取消、重开 |
+| POST | `/rent-bills/:rent_bill_id/regenerate` | 按详情中的预览摘要在一个事务内替换无资金记录的账单 |
+| POST | `/rent-bills/:rent_bill_id/notify-record`、`/follow-up` | 兼容旧客户端，新页面不再使用，不影响待收待办 |
 | POST | `/units/:unit_id/payments` | 按费用行登记实收、转抵、押金抵账、扣款或退押 |
 | POST | `/payments/:payment_id/reverse`、`/refund` | 冲正误登记或登记实际退款 |
 | GET | `/roles` | 当前账号角色列表 |
@@ -292,14 +293,14 @@ curl -X DELETE http://localhost:8080/api/auth/session \
 - 每月抄表日独立于房租付款间隔。入住记表底，交房记末值。同日交接沿用同一读数，有间隔时记录房东空置用量。若共用的表底有误，房东在「含退租记录」中打开上一份租约的退租交接读数，预览并确认两户差额。两份租约同时更新，款项分别结算。换表记旧末值及新初值，换价需有分界读数。跨期合并只适用于同一租约、同一表具和费率。
 - 按租约和费用来源逐项查漏。未付、已收均保留原始快照，变更后追加调整。见 `bill_items`、`payments`、`payment_allocations`、`checkout_settlements` 和 `billing_operations`。有效来源唯一，免收保留占用，取消释放占用。
 - `period_month` 为展示和筛选用的计划结算月份。收缴汇总排除取消单，多收只在本单单列。现金按到账或真实退款的发生日统计。冲正修正原交易月份。押金单列，内部抵扣、转抵不计现金。首页和房源卡片的本月净到账均按相同口径。
-- 计划日、通知日、截止日和跟进日各自独立。通知且超过付款截止日的未清余额才算逾期。退租默认计费至交房前一天，房东可明确最后计租日。交房后仍按原租约追收或退还，不把账款转给下一任。
+- 首页「全部待收」按未结余额统计，包含往月和已退租原租约，排除押金、取消单及待退金额。使用 `/home/tasks?kind=collect` 查看。退租默认计费至交房前一天，房东可明确最后计租日。交房后仍按原租约追收或退还，不把账款转给下一任。
 
 ### 写入流程
 
-1. **试算与确认。** 入住时提交 `room_id`、`start_date`、`end_date`、`monthly_rent`、正整数 `rent_payment_months`。`deposit_months` 和 `deposit_amount` 二选一，0 代表免押。`openings` 可填 `meter_item_id` 和 `reading`。将试算参数、返回的 `preview_hash` 和本次唯一 `request_id` 一起发送到入住接口。续租和调价试算还需 `tenant_id`、`version`、`effective_from`，单独调价应设置 `adjust_terms=true` 并填 `reason`。选择 `refresh_items=true` 才会从生效日起采用房间新费率。
+1. **试算与确认。** 入住时提交 `room_id`、`start_date`、`end_date`、`monthly_rent`、正整数 `rent_payment_months`。`deposit_months` 和 `deposit_amount` 二选一，0 代表免押。`openings` 可填 `meter_item_id` 和 `reading`。将试算参数、返回的 `preview_hash` 和本次唯一 `request_id` 一起发送到入住接口。入住在同一事务中创建租约、保存表底并生成起租日首单。传 `collect_on_check_in=true` 按 `first_total` 全额登记，`payment_remark` 为可选收款备注。首单金额等于 `first_total - deposit_amount`。省略收款意图默认只开单，历史租约不自动补单。续租和调价试算还需 `tenant_id`、`version`、`effective_from`，单独调价应设置 `adjust_terms=true` 并填 `reason`。选择 `refresh_items=true` 才会从生效日起采用房间新费率。
 2. **抄表。** 从当日抄表任务取 `tenant_id`、`scheduled_date`、`kind` 和 `revision`。试算后用同一输入和摘要确认。已开单的差额由房东核对，`transfer_credit` 只用于明确同意的转抵。抄表员可提交申请，房东也可暂存待核对。相关租约暂停发单和收款，核对前保留原读数。
-3. **开单。** 单户与批量确认共用 `selections`。每项携带 `room_id`、`tenant_id`、`scheduled_date` 和该组 `preview_hash`。默认合单，可用 `fee_kind` 指定 RENT、METER 或 FIXED 单独出账。确认时沿用对应的费用类型。缺读数默认不选，确认先收已知费用可指定 `allow_missing=true`。批量返回逐户结果，仅处理失败项。旧的按房间直接生成及整单标记已收接口均已停用。
-4. **收退。** 从 `account` 获取 `revision` 和当前账单 `version`。普通到账提交 `amount`、`channel` 和 `allocations`，每行包含 `bill_id`、`amount`、`version`，可指定 `item_id`，`bill_id=0` 表示押金。分配合计必须等于实收，默认优先结水电。退租的实际收退、抵扣和末次读数使用同一份试算输入确认。
+3. **开单。** 单户与批量确认共用 `selections`。每项携带 `room_id`、`tenant_id`、`scheduled_date` 和该组 `preview_hash`。默认合单，可用 `fee_kind` 指定 RENT、METER 或 FIXED 单独出账。确认时沿用对应的费用类型。缺读数默认不选，确认先收已知费用可指定 `allow_missing=true`。批量返回逐户结果，仅处理失败项。重新生成时从详情获取 `regeneration`，向 `/regenerate` 提交 `version`、`request_id` 和 `regeneration.preview_hash`。有资金记录的原单不能重新生成。
+4. **收退。** 从 `account` 获取 `revision` 和当前账单 `version`。普通收款提交 `tenant_id`、`request_id`、`revision`、`amount`、可选 `reason` 和一条 `allocations`（`bill_id`、`amount`、`version`）。系统优先结水电。补收押金单独提交 `bill_id=0` 的分配。服务端按确认时间记账，不采纳客户端的 `channel`、`occurred_at`。退款带上 `bill_id` 限定本单，冲正撤销原交易的全部分配。退租的实际收退、抵扣和末次读数使用同一份试算输入确认。
 5. **失败重试。** 网络中断时原样重试并复用请求号。更改参数后重新预览并使用新请求号。预览过期或权限已变化时刷新页面，按最新业务状态处理。可执行请求示例见 [完整流程](testdata/verify_workflow.mjs)、[收退验收](testdata/verify_billing.mjs)和[换租验收](testdata/verify_handover.mjs)。
 
 ### 响应与限流
@@ -335,7 +336,7 @@ curl -X DELETE http://localhost:8080/api/auth/session \
 
 固定的 13 项权限及中文说明见 [权限目录](internal/domain/rbac/permissions.go)。`tenant.view` 可查看该房源的租客联系方式、押金和租约，`tenant.manage` 配合查看权限支持入住、编辑、续租和退租。界面上登记入住还会用到 `room.view` 选择房间。只读和抄表角色不默认获得租客或账单权限。
 
-`rent_bill.view` 可查看已出账快照。`rent_bill.manage` 支持开单、普通收款、取消和重开。通知与跟进也由账单管理人员登记。`rent_bill.collect` 搭配查看权仅允许普通代收。抄表需要 `meter_reading.view`，保存还需要 `meter_reading.manage`。改价还需 `room.manage`。受托管家可交房并提交待结算，只有房东能确认押金处置、减免、转抵、冲正、退款和已出账差额。
+`rent_bill.view` 可查看已出账快照。自动首单仅随本次入住生成，不额外授予查看或收款权限。`rent_bill.manage` 搭配查看权支持手动开单、普通收款和重新生成。`rent_bill.collect` 搭配查看权仅允许普通代收。抄表需要 `meter_reading.view`，保存还需要 `meter_reading.manage`。改价还需 `room.manage`。有押金的入住单由房东确认合收。受托管家可先办理入住并生成待收账单，也可交房并提交待结算。只有房东能确认押金处置、减免、转抵、冲正、退款和已出账差额。
 
 创建和编辑角色支持同时传入 `permission_group_ids`，服务以事务更新角色及其权限。更新时省略该字段保留原绑定，显式传空数组可清空。一个角色可以同时选用内置单项权限组和管理员创建的组合权限组。修改角色会影响使用该角色的所有房源，撤销单条房源授权不会改变其他授权。
 
@@ -414,6 +415,6 @@ RENT_MANAGER_TEST_MYSQL_DSN='root@tcp(127.0.0.1:3306)/?parseTime=true' go test -
 
 ## 使用边界
 
-- 同一房间同一计租日归一份租约。首版由房东或获授权人员确认开单和实际收款。自动出账、批量导入和租客自助查单另行安排。
+- 同一房间同一计租日归一份租约。入住时自动生成首单，后续账期由有权限的经办人确认出账。
 - 收款、押金和退款是业务登记，系统不发起支付或转账。租约记录不提供电子签章。抄表使用人工录入。
 - 邮箱功能依赖可用的 SMTP，外部邮箱是否送达还需在部署环境验证。演示账号只能用于独立测试库。

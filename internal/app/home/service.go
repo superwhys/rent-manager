@@ -3,7 +3,6 @@ package home
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -103,8 +102,7 @@ func (s *Service) GetTasks(ctx context.Context, q *TasksQuery) (*TaskPage, error
 		switch q.Kind {
 		case "":
 		case "unissued":
-			if t.Date > now.Format(time.DateOnly) ||
-				(t.Kind != "read" && t.Kind != "issue" && t.Kind != "review") {
+			if !t.unissued && t.Kind != "review" {
 				continue
 			}
 		case "upcoming":
@@ -117,7 +115,7 @@ func (s *Service) GetTasks(ctx context.Context, q *TasksQuery) (*TaskPage, error
 				continue
 			}
 		case "overdue":
-			if t.OverdueDays == 0 {
+			if t.Kind != "collect" {
 				continue
 			}
 		default:
@@ -231,7 +229,7 @@ func (s *Service) overview(
 		expiryLimit := now.AddDate(0, 0, 30).Format(time.DateOnly)
 		for _, b := range books {
 			if view.bills {
-				result.Report.addBook(u, b, today, view, reportOnly)
+				result.Report.addBook(b, view)
 			}
 			if view.tenants && b.Lease.CheckoutDate == nil &&
 				b.Lease.EndDate <= expiryLimit {
@@ -328,8 +326,9 @@ func (s *Summary) addTasks(
 				tasks.Missing += g.Missing
 			}
 		}
-		if view.bills && (len(g.Lines) > 0 || g.Missing > 0) {
+		if view.bills && (len(g.Lines) > 0 || g.Missing > 0 && g.Date != v.StartDate) {
 			if g.Date <= today {
+				row.unissued = true
 				period := g.Date[:7]
 				if month := s.Report.month(period); month != nil {
 					month.Expected += g.Amount
@@ -377,13 +376,16 @@ func (s *Summary) addTasks(
 	if view.tenants {
 		tasks.Deposits += b.DepositBalance()
 	}
-	owed, overdue, credit := 0, false, 0
+	owed, credit := 0, 0
 	for _, bill := range b.Bills {
 		if bill.Balance() == 0 && bill.Credit() == 0 {
 			continue
 		}
 		row := base
-		row.Date = bill.DueDate
+		row.Date = bill.ScheduledDate
+		if row.Date == "" {
+			row.Date = bill.PeriodMonth + "-01"
+		}
 		row.BillID = bill.ID
 		row.Settled = bill.Settled
 		for _, item := range bill.Items {
@@ -391,29 +393,19 @@ func (s *Summary) addTasks(
 				row.Fees = append(row.Fees, item.Original.Kind)
 			}
 		}
-		row.FollowUp = bill.FollowUpDate
 		if bill.Credit() > 0 {
 			credit += bill.Credit()
-			row.Kind, row.Description, row.Amount = "credit", "多收待退或转抵", new(bill.Credit())
+			row.Kind, row.Description, row.Amount = "credit", "多收待退", new(bill.Credit())
 		} else {
 			owed += bill.Balance()
-			row.Kind, row.Description, row.Amount = "collect", "等待收款", new(bill.Balance())
-			row.OverdueDays = bill.DaysOverdue(today)
-			if bill.NotifiedDate == "" {
-				row.Description = "已出账 · 待通知"
-			}
-			if row.OverdueDays > 0 {
-				row.Description = fmt.Sprintf("逾期 %d 天", row.OverdueDays)
-				tasks.OverdueCount++
-				tasks.Overdue += bill.Balance()
-				tasks.Longest = max(tasks.Longest, row.OverdueDays)
-				overdue = true
-			}
+			row.Kind, row.Description, row.Amount = "collect", "待收款", new(bill.Balance())
+			tasks.OutstandingCount++
 		}
 		tasks.Rows = append(tasks.Rows, row)
 	}
-	if overdue {
-		tasks.OverdueLeases++
+	if owed > 0 {
+		tasks.OutstandingLeases++
+		tasks.Outstanding += owed
 	}
 	tasks.Credit += credit
 	if !view.tenants {
@@ -460,8 +452,6 @@ func (s *Summary) finishTasks(today string) {
 	tasks.TodayCount = len(todayIDs)
 	rank := func(t Task) int {
 		switch {
-		case t.OverdueDays > 0:
-			return 0
 		case t.Date == today || t.FollowUp == today:
 			return 1
 		case t.Date < today:

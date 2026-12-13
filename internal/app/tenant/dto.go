@@ -30,9 +30,11 @@ type CreateCommand struct {
 	UnitQuery
 	RoomID int `json:"room_id"      validate:"min=1"`
 	Details
-	RequestID   string                 `json:"request_id"   validate:"max=64"`
-	Openings    []domaintenant.Opening `json:"openings"`
-	PreviewHash string                 `json:"preview_hash"`
+	RequestID        string                 `json:"request_id"   validate:"max=64"`
+	Openings         []domaintenant.Opening `json:"openings"`
+	PreviewHash      string                 `json:"preview_hash"`
+	CollectOnCheckIn bool                   `json:"collect_on_check_in,omitempty"`
+	PaymentRemark    string                 `json:"payment_remark,omitempty" validate:"max=255"`
 }
 
 type ChangeCommand struct {

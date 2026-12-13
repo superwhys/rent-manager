@@ -206,38 +206,31 @@ func TestCashAndBillingPeriodAreSeparate(t *testing.T) {
 		)
 	}
 	r := newReport(fixedHomeNow)
-	r.addBook(
-		&domainunit.Unit{ID: 1},
-		b,
-		"2026-06-20",
-		visibility{bills: true, tenants: true},
-		true,
-	)
+	r.addBook(b, visibility{bills: true, tenants: true})
 	if r.Months[10].Received != 220000 || r.Months[10].NetIncome != 100000 ||
-		r.Months[11].NetIncome != 50000 ||
-		r.Months[11].DepositOut != 120000 ||
-		len(r.Cash) != 3 {
+		r.Months[11].NetIncome != 50000 || r.Months[11].DepositOut != 120000 ||
+		r.Months[10].DepositIn != 200000 || r.Months[10].Unpaid != 0 {
 		t.Fatal(r)
+	}
+	hidden := newReport(fixedHomeNow)
+	hidden.addBook(b, visibility{bills: true})
+	if hidden.Months[10].DepositIn != 0 || hidden.Months[11].DepositOut != 0 || hidden.Months[11].NetIncome != 50000 {
+		t.Fatal(hidden)
 	}
 }
 
-func TestOverdueTasksKeepAllLeasesAndExcludeUnsent(t *testing.T) {
+func TestOutstandingIncludesAllMonthsAndUnnotifiedBills(t *testing.T) {
 	b := testHomeBook()
 	for i := 1; i <= 12; i++ {
-		b.Bills = append(
-			b.Bills,
-			&domainrentbill.RentBill{
-				ID:           i,
-				PeriodMonth:  "2026-06",
-				DueDate:      "2026-06-15",
-				NotifiedDate: "2026-06-15",
-				TotalAmount:  50000,
-				Settled:      30000,
-				Status:       domainrentbill.StatusUnpaid,
-			},
-		)
+		b.Bills = append(b.Bills, &domainrentbill.RentBill{
+			ID: i, PeriodMonth: "2026-06", ScheduledDate: "2026-06-15", DueDate: "2026-06-17",
+			NotifiedDate: "2026-06-15", FollowUpDate: "2026-06-20",
+			TotalAmount: 50000, Settled: 30000, Status: domainrentbill.StatusUnpaid,
+		})
 	}
-	b.Bills[0].NotifiedDate = ""
+	b.Bills[0].ScheduledDate, b.Bills[0].PeriodMonth, b.Bills[0].NotifiedDate = "2024-02-15", "2024-02", ""
+	b.Bills = append(b.Bills, &domainrentbill.RentBill{ID: 13, ScheduledDate: "2026-06-15", Status: domainrentbill.StatusCancelled, TotalAmount: 100},
+		&domainrentbill.RentBill{ID: 14, ScheduledDate: "2026-06-15", Status: domainrentbill.StatusPaid, TotalAmount: 100, Settled: 200})
 	s := newHomeTestService(
 		[]*domainunit.Unit{{ID: 1, AccountID: testAccountID10}},
 		nil,
@@ -248,17 +241,18 @@ func TestOverdueTasksKeepAllLeasesAndExcludeUnsent(t *testing.T) {
 	ctx := appcore.SetAccountIDToContext(t.Context(), testAccountID10)
 	summary, err := s.GetHomeSummary(ctx)
 	if err != nil || len(summary.Tasks.Rows) != 10 || summary.Tasks.Total <= 10 ||
-		summary.Tasks.OverdueLeases != 1 ||
-		summary.Tasks.Overdue != 220000 {
+		summary.Tasks.OutstandingLeases != 1 || summary.Tasks.Outstanding != 240000 ||
+		summary.Tasks.OutstandingCount != 12 || summary.Tasks.Credit != 100 {
 		t.Fatal(summary, err)
 	}
-	tasks, err := s.GetTasks(ctx, &TasksQuery{Kind: "overdue", Offset: 10, Limit: 10})
-	if err != nil || tasks.Total != 11 || len(tasks.Rows) != 1 || tasks.Rows[0].OverdueDays != 5 {
+	tasks, err := s.GetTasks(ctx, &TasksQuery{Kind: "collect", Offset: 10, Limit: 10})
+	if err != nil || tasks.Total != 12 || len(tasks.Rows) != 2 || tasks.Rows[0].FollowUp != "" ||
+		tasks.Rows[0].Description != "待收款" {
 		t.Fatal(tasks, err)
 	}
-	grouped, err := s.GetTasks(ctx, &TasksQuery{Kind: "overdue", GroupByLease: true, Limit: 1})
-	if err != nil || grouped.LeaseCount != 1 || len(grouped.Rows) != 11 ||
-		grouped.OverdueCount != 11 {
+	grouped, err := s.GetTasks(ctx, &TasksQuery{Kind: "collect", GroupByLease: true, Limit: 1})
+	if err != nil || grouped.LeaseCount != 1 || len(grouped.Rows) != 12 ||
+		grouped.Rows[0].Date != "2024-02-15" || grouped.OutstandingCount != 12 {
 		t.Fatalf("按户分页截断了同户欠款 %+v %v", grouped, err)
 	}
 }

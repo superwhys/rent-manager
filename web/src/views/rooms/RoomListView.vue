@@ -121,7 +121,11 @@ async function loadDictionaries() {
   if (disposed || version !== dictionaryVersion) return
   const [types, meters] = results
   if (types.status === 'fulfilled') roomTypes.value = types.value
-  if (meters.status === 'fulfilled') meterItems.value = meters.value
+  if (meters.status === 'fulfilled') {
+    // 加载目录期间可能已在新增房间弹窗创建并选中收费项。
+    const created = new Set(meterItems.value.map((item) => item.id))
+    meterItems.value.push(...meters.value.filter((item) => !created.has(item.id)))
+  }
   const failures = results.filter((result) => result.status === 'rejected')
   if (failures.length)
     dictionaryError.value = '房型或收费项目加载失败，已有房间仍可查看。请重试加载。'
@@ -418,6 +422,7 @@ async function removeRoom(room: Room) {
         :room-types="roomTypes"
         @new-type="(type) => roomTypes.unshift(type)"
         :meter-items="meterItems"
+        @new-meter-item="(item) => meterItems.unshift(item)"
         :saving="saving"
         :error="formError"
         @submit="saveRoom"

@@ -173,7 +173,6 @@ func TestCheckoutDepositsAndCash(t *testing.T) {
 				DepositRefund:   tc.returned,
 				Deduction:       tc.deduction,
 				DeductionReason: "维修",
-				Channel:         "BANK",
 			}
 			if tc.offset > 0 {
 				cmd.Offsets = []rentbill.Allocation{{BillID: 1, Amount: tc.offset}}

@@ -9,19 +9,6 @@ import (
 	"github.com/superwhys/rent-manager/internal/domain/rentbill"
 )
 
-func (s *Service) canCollect(ctx context.Context, a access) error {
-	ok, err := s.allowed(ctx, a, rbac.PermissionRentBillManage)
-	if err != nil || ok {
-		return err
-	}
-	return s.permissions.RequireUnitPermission(
-		ctx,
-		a.actor,
-		a.UnitID,
-		rbac.PermissionRentBillCollect,
-	)
-}
-
 func (s *Service) Account(ctx context.Context, req *Lease) (*Account, error) {
 	a, err := s.access(ctx, req.UnitID, rbac.PermissionRentBillView)
 	if err != nil {
@@ -104,11 +91,8 @@ func (s *Service) Account(ctx context.Context, req *Lease) (*Account, error) {
 
 func (s *Service) Pay(ctx context.Context, req *PaymentCommand) (rentbill.Result, error) {
 	var empty rentbill.Result
-	a, err := s.access(ctx, req.UnitID, rbac.PermissionRentBillView)
+	a, err := s.access(ctx, req.UnitID)
 	if err != nil {
-		return empty, err
-	}
-	if err = s.canCollect(ctx, a); err != nil {
 		return empty, err
 	}
 	a.TenantID = req.TenantID
@@ -116,6 +100,9 @@ func (s *Service) Pay(ctx context.Context, req *PaymentCommand) (rentbill.Result
 		req.Action = rentbill.Receipt
 	}
 	if !a.owner() {
+		if err := rbac.RequireBillCollection(ctx, s.permissions, a.actor, a.UnitID); err != nil {
+			return empty, err
+		}
 		if req.Action != rentbill.Receipt {
 			return empty, rbac.ErrForbidden
 		}
@@ -147,10 +134,6 @@ func (s *Service) Pay(ctx context.Context, req *PaymentCommand) (rentbill.Result
 		now := s.now()
 		switch req.Action {
 		case rentbill.Receipt:
-			at := now
-			if req.OccurredAt != nil {
-				at = *req.OccurredAt
-			}
 			for _, part := range req.Allocations {
 				if part.BillID < 0 || part.ItemID < 0 || part.BillID != 0 && part.Version <= 0 {
 					return rentbill.ErrBillChanged
@@ -161,8 +144,7 @@ func (s *Service) Pay(ctx context.Context, req *PaymentCommand) (rentbill.Result
 			}
 			p := &rentbill.Payment{
 				Amount:      req.Amount,
-				Channel:     req.Channel,
-				OccurredAt:  at,
+				OccurredAt:  now,
 				Reason:      strings.TrimSpace(req.Reason),
 				ActorID:     a.actor,
 				Allocations: req.Allocations,
@@ -173,7 +155,7 @@ func (s *Service) Pay(ctx context.Context, req *PaymentCommand) (rentbill.Result
 		case rentbill.Transfer:
 			return b.Transfer(req.SourceBillID, req.TargetBillID, req.Amount, a.actor, now)
 		case rentbill.DepositReturn, rentbill.Deduction:
-			return b.UseDeposit(req.Action, req.Amount, req.Reason, req.Channel, a.actor, now)
+			return b.UseDeposit(req.Action, req.Amount, req.Reason, "", a.actor, now)
 		default:
 			return rentbill.ErrPaymentSource
 		}
@@ -211,7 +193,7 @@ func (s *Service) Correct(
 			if action == "reverse" {
 				return b.Reverse(req.ID, req.Reason, a.actor, s.now())
 			}
-			return b.Refund(req.ID, req.Amount, req.Reason, a.actor, s.now())
+			return b.RefundBill(req.ID, req.BillID, req.Amount, req.Reason, a.actor, s.now())
 		},
 	)
 }

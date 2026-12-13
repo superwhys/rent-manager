@@ -96,6 +96,11 @@ type RentBillResponse struct {
 	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
+type RegenerationPreview struct {
+	Amount      int    `json:"amount"`
+	PreviewHash string `json:"preview_hash"`
+}
+
 type BillEntry struct {
 	ID         int       `json:"id"`
 	Kind       string    `json:"kind"`
@@ -106,6 +111,8 @@ type BillEntry struct {
 
 // RentBillDetailResponse 是账单详情，费用明细为开单时保存的快照；历史无快照账单返回 null。
 type RentBillDetailResponse struct {
+	UnitID         int                        `json:"unit_id,omitempty"`
+	Regeneration   *RegenerationPreview       `json:"regeneration,omitempty"`
 	PaymentMonths  int                        `json:"rent_payment_months"`
 	DepositMonths  *int                       `json:"deposit_months,omitempty"`
 	OtherBalance   int                        `json:"other_balance"`

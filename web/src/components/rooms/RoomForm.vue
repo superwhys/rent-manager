@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, shallowRef } from 'vue'
+import { createMeterItem } from '@/api/meterItems'
 import { createRoomType } from '@/api/roomTypes'
 import type { FormInstance, FormRules } from 'element-plus'
 import { errorMessage } from '@/utils/format'
+import type { MeterItemInput } from '@/types/meterItems'
 import type { Room, RoomUpdateInput } from '@/types/rooms'
 import type { RoomType } from '@/types/roomTypes'
 import type { Unit, UnitMeterItem } from '@/types/units'
+import MeterItemDialog from '@/components/common/MeterItemDialog.vue'
 import MeterItemPicker from '@/components/common/MeterItemPicker.vue'
 
 const props = defineProps<{
@@ -21,6 +24,7 @@ const emit = defineEmits<{
   submit: [value: RoomUpdateInput]
   cancel: []
   newType: [type: RoomType]
+  newMeterItem: [item: UnitMeterItem]
 }>()
 const newType = ref('')
 const addingType = ref(false)
@@ -74,6 +78,32 @@ const meterOptions = computed(() => {
   for (const item of props.initial?.meter_items ?? []) items.set(item.id, item)
   return [...items.values()]
 })
+const canAddMeter = computed(() => !props.initial && props.unit.is_owner)
+const meterDialogOpen = shallowRef(false)
+const addingMeter = shallowRef(false)
+const meterError = shallowRef('')
+
+function openMeterDialog() {
+  meterError.value = ''
+  meterDialogOpen.value = true
+}
+
+async function addMeterItem(input: MeterItemInput) {
+  if (!canAddMeter.value || props.saving || addingMeter.value) return
+  addingMeter.value = true
+  meterError.value = ''
+  try {
+    const item = await createMeterItem(input)
+    emit('newMeterItem', item)
+    draft.meter_item_ids.push(item.id)
+    meterDialogOpen.value = false
+  } catch (cause) {
+    meterError.value = errorMessage(cause)
+  } finally {
+    addingMeter.value = false
+  }
+}
+
 const roomTypeOptions = computed(() => {
   if (!props.initial || props.roomTypes.some((type) => type.id === props.initial?.room_type_id))
     return props.roomTypes
@@ -133,7 +163,8 @@ const rules: FormRules = {
 }
 
 async function submit() {
-  if (props.saving || !(await form.value?.validate().catch(() => false))) return
+  if (props.saving || meterDialogOpen.value || !(await form.value?.validate().catch(() => false)))
+    return
   validationError.value = ''
   const meterIDs = draft.meter_item_ids
   if (meterIDs.some((id) => !Number.isSafeInteger(id) || id < 1)) {
@@ -259,11 +290,18 @@ async function submit() {
     </p>
     <el-form-item label="收费项目">
       <MeterItemPicker
+        v-if="meterOptions.length || !canAddMeter"
         v-model="draft.meter_item_ids"
         :items="meterOptions"
         :locked="initial ? undefined : unit.default_meter_items"
         :owner="unit.is_owner"
       />
+      <div v-if="canAddMeter" class="meter-add">
+        <span v-if="!meterOptions.length" class="muted">还没有收费项</span>
+        <button type="button" class="text-link" :disabled="saving" @click="openMeterDialog">
+          添加新收费项
+        </button>
+      </div>
       <p v-if="!initial" class="muted form-hint">
         新房间初始为空置。房源默认项会自动加入，保存后可以单独调整。
       </p>
@@ -281,6 +319,13 @@ async function submit() {
       <el-button type="primary" native-type="submit" :loading="saving">保存房间</el-button>
     </div>
   </el-form>
+  <MeterItemDialog
+    v-if="canAddMeter"
+    v-model="meterDialogOpen"
+    :busy="addingMeter"
+    :error="meterError"
+    @save="addMeterItem"
+  />
 </template>
 
 <style scoped>
@@ -290,6 +335,17 @@ async function submit() {
   align-items: center;
   gap: 0.75rem;
   margin-top: 0.6rem;
+}
+.meter-add {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2rem;
+}
+.meter-add .text-link {
+  font-size: 0.78rem;
 }
 .lease-note {
   margin-bottom: 1rem;

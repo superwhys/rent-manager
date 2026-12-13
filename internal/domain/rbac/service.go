@@ -1,6 +1,9 @@
 package rbac
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 var _ IRbacService = (*RbacService)(nil)
 
@@ -19,6 +22,18 @@ type RbacService struct {
 
 func NewRbacService(repo Repository) *RbacService {
 	return &RbacService{repo: repo}
+}
+
+// RequireBillCollection checks ordinary rent collection for a delegated account.
+func RequireBillCollection(ctx context.Context, auth IRbacService, actor string, unitID int) error {
+	if err := auth.RequireUnitPermission(ctx, actor, unitID, PermissionRentBillView); err != nil {
+		return err
+	}
+	err := auth.RequireUnitPermission(ctx, actor, unitID, PermissionRentBillManage)
+	if errors.Is(err, ErrForbidden) {
+		return auth.RequireUnitPermission(ctx, actor, unitID, PermissionRentBillCollect)
+	}
+	return err
 }
 
 func (s *RbacService) RequireUnitPermission(

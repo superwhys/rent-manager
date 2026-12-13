@@ -3,7 +3,8 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getBill, listUnitBills } from '@/api/bills'
 import LeaseAccountPanel from '@/components/bills/LeaseAccountPanel.vue'
-import BillHistory from '@/components/bills/BillHistory.vue'
+import { billStatus } from '@/utils/billing'
+import { useTaskRows } from '@/composables/useTaskRows'
 import BillItems from '@/components/bills/BillItems.vue'
 import { listRooms } from '@/api/rooms'
 import AsyncState from '@/components/common/AsyncState.vue'
@@ -25,7 +26,6 @@ const props = defineProps<{
   initialDate?: string
   initialBill?: number
   account?: boolean
-  overdue?: boolean
   unpaid?: boolean
   generate?: boolean
 }>()
@@ -33,20 +33,25 @@ const { selectedUnitId, selectedUnit, can, loadUnits } = useUnits()
 const manage = computed(() => can('rent_bill.manage'))
 const canCollect = computed(() => manage.value || can('rent_bill.collect'))
 const tenantId = ref(props.initialTenant)
-const feeKind = ref('')
-const dates = ref(false)
-const from = ref('')
-const to = ref('')
+const reviewRefresh = ref(0)
+const reviews = useTaskRows('review', () => selectedUnitId.value, reviewRefresh)
+const pendingReview = computed(() => new Set(reviews.value?.map((row) => row.tenant_id)))
+const accountBusy = ref(false)
 const account = ref<{
   tenantID: number
-  billID?: number
-  tab: 'history' | 'collect' | 'actions' | 'review'
+  bill?: RentBill
+  mode?: 'collect' | 'more'
 }>()
+const dialogTitle = computed(() => {
+  if (!account.value) return '账单详情'
+  if (account.value.mode === 'collect') return '确认收款'
+  return account.value.mode === 'more' ? '更多操作' : '租约账目'
+})
 const result = ref<BillPage>()
 const month = ref(
   props.initialMonth === '' || validMonth(props.initialMonth) ? props.initialMonth : currentMonth(),
 )
-const status = ref<BillFilter>(props.overdue ? 'OVERDUE' : props.unpaid ? 'UNPAID' : '')
+const status = ref<BillFilter>(props.unpaid ? 'UNPAID' : '')
 const roomId = ref<number>()
 const rooms = ref<Room[]>([])
 const roomsError = ref('')
@@ -64,7 +69,7 @@ const detailLoading = ref(false)
 const detailError = ref('')
 const detailLoaded = ref(false)
 const detailContent = ref<HTMLElement>()
-const generatedAt = ref('')
+const detailId = ref<number>()
 const exporting = ref(false)
 const exported = ref<{ url: string; name: string }>()
 watch(
@@ -91,7 +96,19 @@ const detailRoomName = computed(() =>
 )
 const unpaidAmount = computed(() => result.value?.outstanding ?? 0)
 const paidAmount = computed(() => result.value?.settled ?? 0)
-const statusLabels = { UNPAID: '待收款', PAID: '已结清', CANCELLED: '已取消' }
+const detailReady = computed(
+  () => detailLoaded.value && !detailLoading.value && !detailError.value && !exporting.value,
+)
+const hasMore = computed(
+  () =>
+    !!detail.value &&
+    detail.value.status !== 'CANCELLED' &&
+    !detail.value.review_required &&
+    manage.value &&
+    (detail.value.regeneration ||
+      (selectedUnit.value?.is_owner &&
+        (detail.value.settled_amount > 0 || detail.value.items?.some((item) => !item.waived)))),
+)
 const canExportDetail = computed(
   () =>
     detail.value?.status !== 'CANCELLED' &&
@@ -111,12 +128,7 @@ async function loadBills(afterSave = false) {
     error.value = ''
     return
   }
-  if (dates.value && to.value && from.value > to.value) {
-    loading.value = false
-    error.value = '请核对计划结算起止日期'
-    return
-  }
-  if (!dates.value && month.value && !validMonth(month.value)) {
+  if (month.value && !validMonth(month.value)) {
     loading.value = false
     error.value = '请选择有效的结算月份'
     return
@@ -125,13 +137,10 @@ async function loadBills(afterSave = false) {
   error.value = ''
   try {
     const page = await listUnitBills(unitId, {
-      period_month: dates.value ? undefined : month.value || undefined,
-      from_date: dates.value ? from.value || undefined : undefined,
-      to_date: dates.value ? to.value || undefined : undefined,
+      period_month: month.value || undefined,
       tenant_id: tenantId.value,
       room_id: roomId.value,
       status: status.value,
-      fee_kind: feeKind.value,
       offset: offset.value,
       limit: pageSize,
     })
@@ -167,28 +176,48 @@ async function loadRoomOptions() {
   }
 }
 
-function openAccount(bill: RentBill, tab: 'collect' | 'actions' | 'history') {
-  account.value = { tenantID: bill.tenant_id, billID: bill.id, tab }
+function openAccount(bill: RentBill, mode?: 'collect' | 'more') {
+  account.value = { tenantID: bill.tenant_id, bill, mode }
+}
+function closeDialog() {
+  account.value = undefined
+  detailOpen.value = false
+  detailLoaded.value = false
+  detailRequestId++
+}
+function accountChanged() {
+  closeDialog()
+  reviewRefresh.value++
+  void loadBills(true)
+}
+function refreshBills() {
+  reviewRefresh.value++
+  void loadBills()
+}
+function refreshAfterConflict() {
+  const id = account.value?.bill?.id
+  account.value = undefined
+  refreshBills()
+  if (id) void showDetail({ id })
 }
 function generated(count: number, period: string, room?: number, failed?: number) {
   if (!failed) generateOpen.value = false
   if (!count) return
   savedNotice.value = `已生成 ${count} 笔账单。`
   ElMessage.success(savedNotice.value)
-  dates.value = false
   month.value = period
   roomId.value = room
   status.value = ''
-  feeKind.value = ''
   offset.value = 0
   void loadUnits()
   void loadBills(true)
 }
-async function showDetail(bill: RentBill) {
+async function showDetail(bill: Pick<RentBill, 'id'>) {
+  detailId.value = bill.id
   exported.value = undefined
   const currentRequest = ++detailRequestId
   if (detail.value?.id !== bill.id || !detailLoaded.value) {
-    detail.value = { ...bill, meter_readings: null, fixed_items: null }
+    detail.value = undefined
     detailLoaded.value = false
   }
   detailOpen.value = true
@@ -197,7 +226,12 @@ async function showDetail(bill: RentBill) {
   try {
     const result = await getBill(bill.id)
     if (currentRequest === detailRequestId) {
-      generatedAt.value = formatTime(new Date().toISOString())
+      if (
+        (result.unit_id && result.unit_id !== selectedUnitId.value) ||
+        (tenantId.value && result.tenant_id !== tenantId.value) ||
+        (roomId.value && result.room_id !== roomId.value)
+      )
+        throw new Error('该账单不属于当前房源、房间或租约')
       detail.value = result
       detailLoaded.value = true
     }
@@ -262,12 +296,6 @@ function changePage(nextOffset: number) {
   void loadBills()
 }
 
-function formatTime(value?: string) {
-  return value
-    ? new Date(value).toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' })
-    : '—'
-}
-
 watch(
   selectedUnitId,
   (id, previous) => {
@@ -275,22 +303,24 @@ watch(
       !previous && Number.isSafeInteger(props.initialRoom) ? props.initialRoom : undefined
     generateOpen.value = !!id && !previous && !!props.generate && manage.value
     if (previous) tenantId.value = undefined
+    accountBusy.value = false
     account.value =
-      !previous && id && props.account && props.initialTenant
-        ? { tenantID: props.initialTenant, billID: props.initialBill, tab: 'history' }
+      !previous && id && props.account && props.initialTenant && !props.initialBill
+        ? { tenantID: props.initialTenant }
         : undefined
     detailOpen.value = false
     detailLoaded.value = false
     detailRequestId++
     savedNotice.value = ''
     result.value = undefined
+    if (id && !previous && props.initialBill) void showDetail({ id: props.initialBill })
     void loadRoomOptions()
   },
   { immediate: true },
 )
 
 watch(
-  [selectedUnitId, month, dates, from, to, tenantId, roomId, status, feeKind],
+  [selectedUnitId, month, tenantId, roomId, status],
   () => {
     offset.value = 0
     result.value = undefined
@@ -318,29 +348,26 @@ onBeforeUnmount(() => {
     </PageHeader>
 
     <div v-if="tenantId" class="section-heading">
-      <b>本次租约 #{{ tenantId }}</b>
+      <b>本次租约</b>
       <div class="actions compact">
-        <button class="btn" @click="account = { tenantID: tenantId, tab: 'history' }">
-          {{ can('tenant.view') ? '租约账目与押金' : '租约账目' }}
-        </button>
+        <button class="btn" @click="account = { tenantID: tenantId }">租约账目</button>
         <button class="text-link" @click="tenantId = undefined">查看房间全部租约</button>
       </div>
     </div>
     <div v-if="selectedUnitId" class="bill-metrics panel">
       <div class="metric">
-        <span>待收金额</span>
-        <strong>{{ (loading && !bills.length) || error ? '—' : formatMoney(unpaidAmount) }}</strong>
+        <span>应收金额</span>
+        <strong>{{
+          (loading && !bills.length) || error ? '—' : formatMoney(result?.amount ?? 0)
+        }}</strong>
       </div>
       <div class="metric">
         <span>已结算金额</span>
         <strong>{{ (loading && !bills.length) || error ? '—' : formatMoney(paidAmount) }}</strong>
       </div>
       <div class="metric">
-        <span>账单总数</span>
-        <strong>
-          {{ (loading && !bills.length) || error ? '—' : (result?.total ?? 0) }}
-          <small>笔</small>
-        </strong>
+        <span>待收金额</span>
+        <strong>{{ (loading && !bills.length) || error ? '—' : formatMoney(unpaidAmount) }}</strong>
       </div>
     </div>
 
@@ -354,15 +381,7 @@ onBeforeUnmount(() => {
 
     <section class="panel bill-panel" aria-label="账单列表">
       <div class="toolbar bill-toolbar">
-        <div class="segmented">
-          <button :aria-pressed="!dates" @click="dates = false">按月</button>
-          <button :aria-pressed="dates" @click="dates = true">日期范围</button>
-        </div>
-        <template v-if="dates">
-          <label class="field"><span>计划结算起日</span><input type="date" v-model="from" /></label>
-          <label class="field"><span>计划结算止日</span><input type="date" v-model="to" /></label>
-        </template>
-        <label v-else class="field filter-month">
+        <label class="field filter-month">
           <span>结算月份</span>
           <el-date-picker
             v-model="month"
@@ -386,21 +405,8 @@ onBeforeUnmount(() => {
           >
             <el-option value="" label="全部状态" />
             <el-option value="UNPAID" label="待收款" />
-            <el-option value="PARTIAL" label="部分结清" />
-            <el-option value="OVERDUE" label="已逾期" />
-            <el-option value="CREDIT" label="多收待退" />
             <el-option value="PAID" label="已结清" />
-            <el-option value="CANCELLED" label="已取消" />
           </el-select>
-        </label>
-        <label class="field filter-select">
-          <span>收费项目</span>
-          <select v-model="feeKind">
-            <option value="">全部费用</option>
-            <option value="RENT">含房租</option>
-            <option value="METER">含水电</option>
-            <option value="FIXED">含固定费</option>
-          </select>
         </label>
         <label v-if="can('room.view')" class="field filter-select">
           <span>房间</span>
@@ -424,7 +430,7 @@ onBeforeUnmount(() => {
           class="refresh-button"
           :loading="loading"
           :disabled="!selectedUnitId"
-          @click="loadBills()"
+          @click="refreshBills"
         >
           刷新
         </el-button>
@@ -445,16 +451,15 @@ onBeforeUnmount(() => {
             ? '调整筛选条件，或完成抄表后生成月度账单。'
             : '选择物业后，查看和管理租金账单。'
         "
-        @retry="loadBills()"
+        @retry="refreshBills"
       >
         <BillTable
           :bills="bills"
+          :pending-review="pendingReview"
           :room-names="roomNames"
           :disabled="loading"
           :collect="canCollect"
-          :manage="manage"
           @paid="openAccount($event, 'collect')"
-          @account="openAccount($event, manage ? 'actions' : 'history')"
           @detail="showDetail"
         />
       </AsyncState>
@@ -476,9 +481,7 @@ onBeforeUnmount(() => {
         v-if="selectedUnitId && generateOpen"
         :unit-id="selectedUnitId"
         :unit-name="selectedUnit?.name ?? ''"
-        :initial-date="dates ? undefined : initialDate"
-        :initial-from="dates ? from : undefined"
-        :initial-to="dates ? to : undefined"
+        :initial-date="initialDate"
         :month="month"
         :initial-room="roomId"
         :tenant-id="tenantId"
@@ -487,22 +490,6 @@ onBeforeUnmount(() => {
         @cancel="generateOpen = false"
       />
     </AppDialog>
-    <AppDialog
-      :model-value="!!account"
-      :title="'租约账目 · #' + (account?.tenantID ?? '')"
-      width="min(640px, calc(100vw - 32px))"
-      @update:model-value="account = undefined"
-    >
-      <LeaseAccountPanel
-        v-if="account && selectedUnitId"
-        :unit-id="selectedUnitId"
-        :tenant-id="account.tenantID"
-        :bill-id="account.billID"
-        :initial="account.tab"
-        @changed="loadBills(true)"
-      />
-    </AppDialog>
-
     <AppDialog
       :model-value="!!exported"
       title="账单图片"
@@ -517,101 +504,70 @@ onBeforeUnmount(() => {
         >
       </template>
     </AppDialog>
-    <el-dialog
-      v-model="detailOpen"
-      class="bill-detail-dialog"
-      align-center
-      append-to-body
-      title="账单详情"
+    <AppDialog
+      :model-value="detailOpen || !!account"
+      :title="dialogTitle"
+      :show-close="!accountBusy"
+      :close-on-press-escape="!accountBusy"
       width="min(680px, calc(100vw - 32px))"
+      @update:model-value="closeDialog"
     >
-      <el-scrollbar
-        class="bill-detail-scrollbar"
-        max-height="calc(88dvh - 11rem)"
-        always
-        :tabindex="0"
-        role="region"
-        aria-label="账单详情内容"
+      <LeaseAccountPanel
+        v-if="account && selectedUnitId"
+        :unit-id="selectedUnitId"
+        :tenant-id="account.tenantID"
+        :bill-id="account.bill?.id"
+        :bill-version="account.bill?.version"
+        :regeneration="account.mode === 'more' ? detail?.regeneration : undefined"
+        :mode="account.mode"
+        @busy="accountBusy = $event"
+        @refresh-bill="refreshAfterConflict"
+        @cancel="account = undefined"
+        @changed="accountChanged"
+      />
+      <AsyncState
+        v-else-if="detailOpen"
+        :loading="detailLoading"
+        :error="detailError"
+        :has-content="detailLoaded"
+        loading-layout="form"
+        @retry="detailId && showDetail({ id: detailId })"
       >
-        <AsyncState
-          :loading="detailLoading"
-          :error="detailError"
-          :has-content="detailLoaded"
-          loading-layout="form"
-          @retry="detail && showDetail(detail)"
+        <el-alert
+          v-if="detail?.review_required"
+          title="有待核对的费用，请房东先核对后再发单。"
+          type="warning"
+          :closable="false"
+        />
+        <div
+          v-if="detail"
+          ref="detailContent"
+          class="bill-detail-content"
+          :class="{ 'bill-print': exporting }"
         >
-          <el-alert
-            v-if="detail?.review_required"
-            title="有待核对的费用，请房东先核对后再发单。"
-            type="warning"
-            :closable="false"
-          />
-          <div
-            v-if="detail"
-            ref="detailContent"
-            class="bill-detail-content"
-            :class="{ 'bill-print': exporting }"
-          >
-            <h2 class="bill-image-heading">
-              {{ selectedUnit?.name }} · {{ detailRoomName }} 租金账单
-            </h2>
-            <div class="receipt-total">
-              <span
-                >{{ detail.scheduled_date ?? detail.period_month }} ·
-                {{
-                  detail.credit
-                    ? '多收待退'
-                    : detail.balance && detail.settled_amount
-                      ? '部分结清'
-                      : statusLabels[detail.status]
-                }}</span
-              >
-              <strong class="amount">{{ formatMoney(detail.total_amount) }}</strong>
+          <h2 class="bill-image-heading">
+            {{ selectedUnit?.name }} · {{ detailRoomName }} 租金账单
+          </h2>
+          <div class="receipt-total">
+            <span
+              >{{ detail.scheduled_date ?? detail.period_month }} · {{ billStatus(detail) }}</span
+            >
+            <strong class="amount">{{ formatMoney(detail.total_amount) }}</strong>
+          </div>
+          <dl class="bill-details">
+            <div>
+              <dt>租金</dt>
+              <dd>{{ formatMoney(detail.base_rent) }}</dd>
             </div>
-            <dl class="bill-details">
-              <div>
-                <dt>账单编号</dt>
-                <dd>#{{ detail.id }}</dd>
-              </div>
-              <div>
-                <dt>房间</dt>
-                <dd>{{ detailRoomName }}</dd>
-              </div>
-              <div>
-                <dt>租约</dt>
-                <dd>#{{ detail.tenant_id }}</dd>
-              </div>
-              <div v-if="detail.rent_payment_months">
-                <dt>预收约定</dt>
-                <dd>
-                  <template v-if="detail.deposit_months !== undefined"
-                    >{{
-                      detail.deposit_months ? '押 ' + detail.deposit_months + ' 个月' : '免押'
-                    }}
-                    · </template
-                  >每 {{ detail.rent_payment_months }} 个月付租
-                </dd>
-              </div>
-              <div>
-                <dt>租金</dt>
-                <dd>{{ formatMoney(detail.base_rent) }}</dd>
-              </div>
-              <div>
-                <dt>抄表费用</dt>
-                <dd>{{ formatMoney(detail.meter_fee) }}</dd>
-              </div>
-              <div>
-                <dt>固定费用</dt>
-                <dd>{{ formatMoney(detail.fixed_fee) }}</dd>
-              </div>
-              <div v-if="detail.cash != null">
-                <dt>到账净额</dt>
-                <dd>{{ formatMoney(detail.cash) }}</dd>
-              </div>
-              <div v-if="detail.internal">
-                <dt>抵扣及转抵净额</dt>
-                <dd>{{ formatMoney(detail.internal) }}</dd>
-              </div>
+            <div>
+              <dt>抄表费用</dt>
+              <dd>{{ formatMoney(detail.meter_fee) }}</dd>
+            </div>
+            <div>
+              <dt>固定费用</dt>
+              <dd>{{ formatMoney(detail.fixed_fee) }}</dd>
+            </div>
+            <template v-if="detail.status !== 'CANCELLED'">
               <div>
                 <dt>已结算</dt>
                 <dd>{{ formatMoney(detail.settled_amount) }}</dd>
@@ -620,86 +576,77 @@ onBeforeUnmount(() => {
                 <dt>{{ detail.credit ? '待退' : '剩余应收' }}</dt>
                 <dd>{{ formatMoney(detail.credit || detail.balance) }}</dd>
               </div>
-              <div v-if="detail.other_balance">
-                <dt>其他旧单未结（不含本单）</dt>
-                <dd>{{ formatMoney(detail.other_balance) }}</dd>
-              </div>
-              <div v-if="detail.notified_date">
-                <dt>付款截止日</dt>
-                <dd>{{ detail.due_date }}</dd>
-              </div>
-              <div>
-                <dt>结清时间</dt>
-                <dd>{{ formatTime(detail.paid_at) }}</dd>
-              </div>
-              <div>
-                <dt>创建时间</dt>
-                <dd>{{ formatTime(detail.created_at) }}</dd>
-              </div>
-              <div>
-                <dt>更新时间</dt>
-                <dd>{{ formatTime(detail.updated_at) }}</dd>
-              </div>
-            </dl>
-            <BillItems v-if="detail.items?.length" :items="detail.items" />
-            <section
-              v-if="!detail.items?.length"
-              class="bill-readings-section bill-fixed-items"
-              aria-label="账单固定费用明细"
-            >
-              <h3>固定费用明细</h3>
-              <template v-if="detail.fixed_items">
-                <p>以下为 {{ detail.period_month }} 账单生成时保存的固定费用。</p>
-                <dl v-if="detail.fixed_items.length" class="bill-details fixed-item-details">
-                  <div v-for="item in detail.fixed_items" :key="item.meter_item_id">
-                    <dt>{{ item.code }}</dt>
-                    <dd>{{ formatMoney(item.amount) }}</dd>
-                  </div>
-                </dl>
-                <p v-else>生成账单时，该房间未配置固定计费项。</p>
-              </template>
-              <template v-else>
-                <p>此历史账单未保存生成时的固定费用明细。</p>
-              </template>
-            </section>
-            <section
-              v-if="!detail.items?.length"
-              class="bill-readings-section"
-              aria-label="账单抄表明细"
-            >
-              <BillMeterReadings
-                v-if="detail.meter_readings"
-                :readings="detail.meter_readings"
-                :period-month="detail.period_month"
-              />
-              <div v-else class="bill-readings-missing">
-                <h3>抄表明细</h3>
-                <p>此历史账单未保存生成时的抄表明细。</p>
-              </div>
-            </section>
-            <p v-if="generatedAt" class="hint">
-              生成时间 {{ generatedAt }} ·
-              {{ detail.items?.some((i) => i.adjustments.length) ? '修订账单' : '账单' }}版本
-              {{ detail.version }}
-            </p>
-          </div>
-          <BillHistory v-if="detail" :bill="detail" />
-        </AsyncState>
-      </el-scrollbar>
-      <template #footer>
-        <div class="bill-detail-actions">
-          <el-button @click="detailOpen = false">关闭</el-button>
-          <el-button
-            type="primary"
-            :disabled="!canExportDetail"
-            :loading="exporting"
-            @click="exportDetailImage"
+            </template>
+          </dl>
+          <BillItems
+            v-if="detail.items?.length"
+            :items="detail.items"
+            :cancelled="detail.status === 'CANCELLED'"
+          />
+          <section
+            v-if="!detail.items?.length"
+            class="bill-readings-section bill-fixed-items"
+            aria-label="账单固定费用明细"
           >
-            {{ exporting ? '正在导出…' : '导出图片' }}
-          </el-button>
+            <h3>固定费用明细</h3>
+            <template v-if="detail.fixed_items">
+              <p>以下为 {{ detail.period_month }} 账单生成时保存的固定费用。</p>
+              <dl v-if="detail.fixed_items.length" class="bill-details fixed-item-details">
+                <div v-for="item in detail.fixed_items" :key="item.meter_item_id">
+                  <dt>{{ item.code }}</dt>
+                  <dd>{{ formatMoney(item.amount) }}</dd>
+                </div>
+              </dl>
+              <p v-else>生成账单时，该房间未配置固定计费项。</p>
+            </template>
+            <template v-else>
+              <p>此历史账单未保存生成时的固定费用明细。</p>
+            </template>
+          </section>
+          <section
+            v-if="!detail.items?.length"
+            class="bill-readings-section"
+            aria-label="账单抄表明细"
+          >
+            <BillMeterReadings
+              v-if="detail.meter_readings"
+              :readings="detail.meter_readings"
+              :period-month="detail.period_month"
+            />
+            <div v-else class="bill-readings-missing">
+              <h3>抄表明细</h3>
+              <p>此历史账单未保存生成时的抄表明细。</p>
+            </div>
+          </section>
         </div>
+      </AsyncState>
+      <template v-if="!account && detailOpen" #footer>
+        <el-button
+          v-if="detail && detailReady && detail.review_required"
+          @click="openAccount(detail)"
+          >查看待核对</el-button
+        >
+        <el-button v-if="detail && detailReady && hasMore" @click="openAccount(detail, 'more')"
+          >更多操作</el-button
+        >
+        <el-button :disabled="!canExportDetail" :loading="exporting" @click="exportDetailImage">
+          {{ exporting ? '正在导出…' : '导出图片' }}
+        </el-button>
+        <el-button
+          v-if="
+            detail &&
+            detailReady &&
+            !detail.review_required &&
+            canCollect &&
+            detail.balance > 0 &&
+            detail.status === 'UNPAID'
+          "
+          type="primary"
+          @click="openAccount(detail, 'collect')"
+          >收款</el-button
+        >
       </template>
-    </el-dialog>
+    </AppDialog>
   </div>
 </template>
 
@@ -715,7 +662,7 @@ onBeforeUnmount(() => {
 }
 .bill-metrics {
   display: grid;
-  grid-template-columns: 1.2fr 1.2fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-bottom: 1.35rem;
   gap: 1rem;
 }
@@ -724,8 +671,7 @@ onBeforeUnmount(() => {
   gap: 0.42rem;
   align-content: start;
 }
-.metric > span,
-.metric small {
+.metric > span {
   color: var(--text-secondary);
   font-size: 0.82rem;
   font-weight: 450;
@@ -736,7 +682,7 @@ onBeforeUnmount(() => {
   letter-spacing: -0.034em;
   overflow-wrap: anywhere;
 }
-.metric:first-child strong {
+.metric:last-child strong {
   color: var(--orange);
 }
 .metric:nth-child(2) strong {
@@ -794,21 +740,6 @@ onBeforeUnmount(() => {
   padding: 1.25rem;
   border-top: 1px solid var(--border, #edf0f3);
   font-size: 0.8125rem;
-}
-:global(body .el-dialog.bill-detail-dialog) {
-  overflow: hidden;
-}
-.bill-detail-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 0.75rem;
-}
-.bill-detail-actions :deep(.el-button + .el-button) {
-  margin-left: 0;
-}
-.bill-detail-scrollbar :deep(.el-scrollbar__view) {
-  padding-right: 0.75rem;
 }
 .bill-detail-content {
   padding: 1rem;
@@ -901,8 +832,6 @@ onBeforeUnmount(() => {
   }
   .bill-toolbar {
     padding: 1rem;
-  }
-  .bill-toolbar {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

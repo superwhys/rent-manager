@@ -6,6 +6,7 @@ import ts from 'typescript'
 import * as Vue from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
 import * as format from '../src/utils/format.ts'
+import * as billing from '../src/utils/billing.ts'
 
 const filename = new URL('../src/views/bills/BillListView.vue', import.meta.url)
 const { descriptor } = parse(await readFile(filename, 'utf8'))
@@ -62,6 +63,8 @@ const imports = {
   '@/api/rooms': { listRooms: async () => [] },
   '@/stores/units': { useUnits: () => ({ selectedUnitId }) },
   '@/utils/format': format,
+  '@/utils/billing': billing,
+  '@/composables/useTaskRows': { useTaskRows: () => Vue.shallowRef([]) },
   'html-to-image': {
     toBlob(node, options) {
       pngCalls.push({ node, options })
@@ -167,6 +170,34 @@ async function flush() {
   await new Promise((resolve) => setImmediate(resolve))
   await Vue.nextTick()
 }
+
+test('详情切换收款与更多操作共用窗口，返回保留当前单，关闭清空状态', async () => {
+  await readyDetail()
+  for (const [mode, title] of [['collect', '确认收款'], ['more', '更多操作']]) {
+    state.openAccount(state.detail, mode)
+    assert.equal(state.dialogTitle, title)
+    assert.equal(state.account.bill.id, 17)
+    state.account = undefined
+    assert.equal(state.dialogTitle, '账单详情')
+    assert.equal(state.detailOpen, true)
+    assert.equal(state.detail.id, 17)
+  }
+  state.closeDialog()
+  assert.equal(state.detailOpen, false)
+  assert.equal(state.canExportDetail, false)
+})
+
+test('跨房源或跨租约的账单链接不能套用当前房源标题', async () => {
+  for (const mismatch of [{ unit_id: 2 }, { tenant_id: 22 }, { room_id: 4 }]) {
+    state.roomId = 3
+    state.tenantId = 19
+    getBillDetail = async (id) => ({ ...bill(id), unit_id: 1, tenant_id: 19, ...mismatch })
+    await state.showDetail({ id: 17 })
+    assert.match(state.detailError, /不属于当前房源/)
+    assert.equal(state.detailLoaded, false)
+    assert.equal(state.canExportDetail, false)
+  }
+})
 
 test('详情未加载、正在加载或加载失败时禁止导出', async () => {
   state.detail = bill()

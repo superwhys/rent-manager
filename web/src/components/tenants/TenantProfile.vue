@@ -1,19 +1,45 @@
 <script setup lang="ts">
+import { computed, shallowRef, watch } from 'vue'
+import { useLeaseAccount } from '@/composables/useLeaseAccount'
+import { billStatus, correctionChoices, depositDue, firstBill } from '@/utils/billing'
+import PaymentForm from '@/components/bills/PaymentForm.vue'
+import PaymentCorrectionForm from '@/components/bills/PaymentCorrectionForm.vue'
+import SettlementHistory from '@/components/bills/SettlementHistory.vue'
 import type { Tenant } from '@/types/tenants'
 import { formatReadingPrice } from '@/utils/readings'
 import { formatMoney } from '@/utils/format'
 import { leaseTitle, paymentLabel } from '@/utils/tenants'
 import AppIcon from '@/components/common/AppIcon.vue'
 
-defineProps<{
+const props = defineProps<{
   tenant: Tenant
   manage: boolean
   allowPrice: boolean
   viewBills: boolean
-  canIssue: boolean
   owner: boolean
 }>()
-defineEmits<{ action: [action: 'edit' | 'terms' | 'renew' | 'checkout' | 'account'] }>()
+const emit = defineEmits<{
+  action: [action: 'edit' | 'terms' | 'renew' | 'checkout' | 'account']
+  changed: []
+  busy: [value: boolean]
+}>()
+const depositAction = shallowRef<'pay' | 'correct'>()
+const { account, loading, error, saving, reload, pay, correct } = useLeaseAccount(
+  () => props.tenant.unit_id,
+  () => (props.viewBills ? props.tenant.id : undefined),
+  () => emit('changed'),
+)
+watch(saving, (value) => emit('busy', value), { flush: 'sync' })
+watch(account, () => {
+  depositAction.value = undefined
+})
+const first = computed(() => firstBill(account.value?.bills ?? [], props.tenant))
+const due = computed(() => (account.value ? depositDue(account.value) : 0))
+const corrections = computed(() =>
+  correctionChoices(account.value?.payments ?? [], 0, 'reverse').filter((p) =>
+    p.allocations.every((part) => part.bill_id === 0),
+  ),
+)
 </script>
 
 <template>
@@ -55,6 +81,18 @@ defineEmits<{ action: [action: 'edit' | 'terms' | 'renew' | 'checkout' | 'accoun
         <dt>约定押金</dt>
         <dd>{{ formatMoney(tenant.deposit_amount) }}</dd>
       </div>
+      <div v-if="account?.deposit_received !== undefined">
+        <dt>已收押金</dt>
+        <dd>{{ formatMoney(account.deposit_received) }}</dd>
+      </div>
+      <div v-if="account?.deposit_balance !== undefined">
+        <dt>押金余额</dt>
+        <dd>{{ formatMoney(account.deposit_balance) }}</dd>
+      </div>
+      <div v-if="first">
+        <dt>首期账单</dt>
+        <dd>{{ formatMoney(first.total_amount) }} · {{ billStatus(first) }}</dd>
+      </div>
       <div v-if="tenant.remark">
         <dt>备注</dt>
         <dd>{{ tenant.remark }}</dd>
@@ -84,6 +122,42 @@ defineEmits<{ action: [action: 'edit' | 'terms' | 'renew' | 'checkout' | 'accoun
         </div>
       </template>
     </dl>
+    <p v-if="loading" class="hint">正在核对租约账目…</p>
+    <p v-if="error" class="between form-error" role="alert">
+      {{ error }}<button class="text-link" :disabled="saving" @click="reload">刷新账目</button>
+    </p>
+    <template v-if="account && owner && !tenant.checkout_date && !account.review_required">
+      <PaymentForm
+        v-if="depositAction === 'pay' && due"
+        :deposit-due="due"
+        :saving="saving"
+        @submit="pay"
+        @cancel="depositAction = undefined"
+      />
+      <PaymentCorrectionForm
+        v-else-if="depositAction === 'correct'"
+        action="reverse"
+        :choices="corrections"
+        :payments="account.payments"
+        :bill-id="0"
+        :saving="saving"
+        @correct="correct"
+        @cancel="depositAction = undefined"
+      />
+      <div v-else-if="due || corrections.length" class="actions compact">
+        <el-button v-if="due" type="primary" plain @click="depositAction = 'pay'"
+          >补收押金 {{ formatMoney(due) }}</el-button
+        >
+        <button v-if="corrections.length" class="text-link" @click="depositAction = 'correct'">
+          更正收押记录
+        </button>
+      </div>
+    </template>
+    <SettlementHistory
+      v-if="owner && account?.settlements?.length"
+      :unit-id="tenant.unit_id"
+      :account="account"
+    />
     <section v-if="tenant.terms.length > 1">
       <h3>租金与收费变更</h3>
       <article v-for="term in tenant.terms" :key="term.effective_from">
@@ -104,10 +178,12 @@ defineEmits<{ action: [action: 'edit' | 'terms' | 'renew' | 'checkout' | 'accoun
         </p>
       </article>
     </section>
-    <div class="actions compact" v-if="viewBills">
-      <button class="text-link" @click="$emit('action', 'account')">收款、押金与流水</button>
+    <div class="actions compact" v-if="viewBills && !saving">
+      <button class="text-link" @click="$emit('action', 'account')">
+        租约账目{{ account?.review_required ? ' · 待核对' : '' }}
+      </button>
       <RouterLink
-        v-if="canIssue && !tenant.checkout_date"
+        v-if="first"
         class="text-link"
         :to="{
           path: '/bills',
@@ -116,12 +192,11 @@ defineEmits<{ action: [action: 'edit' | 'terms' | 'renew' | 'checkout' | 'accoun
             tenant_id: tenant.id,
             room_id: tenant.room_id,
             month: tenant.start_date.slice(0, 7),
-            date: tenant.start_date,
-            generate: '1',
+            bill_id: first.id,
           },
         }"
       >
-        预览首单
+        查看首期账单
       </RouterLink>
       <RouterLink
         class="text-link"
@@ -141,7 +216,7 @@ defineEmits<{ action: [action: 'edit' | 'terms' | 'renew' | 'checkout' | 'accoun
     <button class="btn" v-if="tenant.checkout_date && owner" @click="$emit('action', 'checkout')">
       继续处理退租结算
     </button>
-    <div v-if="manage && !tenant.checkout_date" class="dialog-actions">
+    <div v-if="manage && !tenant.checkout_date && !depositAction" class="dialog-actions">
       <button class="btn btn-danger" @click="$emit('action', 'checkout')">办理退租</button>
       <button class="btn" @click="$emit('action', 'edit')">编辑资料</button>
       <button v-if="allowPrice" class="btn" @click="$emit('action', 'terms')">调价与付租</button>

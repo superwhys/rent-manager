@@ -13,8 +13,6 @@ const props = defineProps<{
   initialRoom?: number
   tenantId?: number
   initialDate?: string
-  initialFrom?: string
-  initialTo?: string
   month: string
   rooms: Room[]
 }>()
@@ -22,12 +20,9 @@ const emit = defineEmits<{
   saved: [count: number, month: string, room?: number, failed?: number]
   cancel: []
 }>()
-const from = shallowRef(
-  props.initialFrom || props.initialDate || (props.month || currentMonth()) + '-01',
-)
+const from = shallowRef(props.initialDate || (props.month || currentMonth()) + '-01')
 const to = shallowRef(
-  props.initialTo ||
-    props.initialDate ||
+  props.initialDate ||
     (props.month && props.month < currentMonth()
       ? new Date(Date.UTC(Number(props.month.slice(0, 4)), Number(props.month.slice(5)), 0))
           .toISOString()
@@ -135,15 +130,20 @@ async function submit() {
         ><input v-model="to" type="date" :max="shanghaiDate()" :disabled="saving" required
       /></label>
     </div>
-    <label class="field"
-      ><span>本次开单项目</span
-      ><select v-model="kind" :disabled="saving">
-        <option value="">合收所有到期费用</option>
-        <option value="RENT">只收房租</option>
-        <option value="METER">只收水电</option>
-        <option value="FIXED">只收固定费</option>
-      </select></label
-    >
+    <label class="field">
+      <span>本次开单项目</span>
+      <el-select
+        v-model="kind"
+        :disabled="saving"
+        :empty-values="[null, undefined]"
+        aria-label="本次开单项目"
+      >
+        <el-option value="" label="合收所有到期费用" />
+        <el-option value="RENT" label="只收房租" />
+        <el-option value="METER" label="只收水电" />
+        <el-option value="FIXED" label="只收固定费" />
+      </el-select>
+    </label>
     <p v-if="kind" class="hint">未选的费用会继续保留在待办中。</p>
     <el-select
       v-if="rooms.length && !tenantId"

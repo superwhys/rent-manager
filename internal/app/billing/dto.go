@@ -108,9 +108,7 @@ type PaymentCommand struct {
 	Unit
 	TenantID     int                   `json:"tenant_id"      validate:"min=1"`
 	RequestID    string                `json:"request_id"     validate:"required,max=64"`
-	Channel      string                `json:"channel"`
 	Amount       int                   `json:"amount"`
-	OccurredAt   *time.Time            `json:"occurred_at"`
 	Reason       string                `json:"reason"         validate:"max=255"`
 	Allocations  []rentbill.Allocation `json:"allocations"`
 	Action       string                `json:"action"`
@@ -119,6 +117,7 @@ type PaymentCommand struct {
 	TargetBillID int                   `json:"target_bill_id"`
 }
 type PaymentCorrection struct {
+	BillID    int    `json:"bill_id,omitempty" validate:"min=0"`
 	ID        int    `uri:"payment_id" json:"-"          validate:"min=1"`
 	RequestID string `                 json:"request_id" validate:"required,max=64"`
 	Amount    int    `                 json:"amount"`

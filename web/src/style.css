@@ -479,6 +479,15 @@ body .el-select .el-select__wrapper {
   min-height: 2.65rem;
   font-size: var(--el-font-size-base);
 }
+.el-select__popper .el-select-dropdown__item {
+  max-width: calc(100vw - 2rem);
+  height: auto;
+  padding-block: 0.375rem;
+  line-height: 1.5;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
 body .el-input__inner:focus-visible,
 body .el-select__input:focus-visible {
   outline: none;
